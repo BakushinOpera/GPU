@@ -18,6 +18,7 @@ struct ConstantBufferVariable {
 	unsigned int size;
 };
 
+// transition from COPY_DEST to VERTEX_AND_CONSTANT_BUFFER before drawing
 class Barrier {
 public:
 	static void add(ID3D12Resource* res, D3D12_RESOURCE_STATES first, D3D12_RESOURCE_STATES second,
@@ -102,6 +103,7 @@ public:
 	// to set common draw functionality
 	// can be put in beginFrame() but sometimes may need it to do sth else
 	void beginRenderPass() {
+		// from clip space (-1,1) -> pixel coordinates (0..width, 0..height), y flipped
 		getCommandList()->RSSetViewports(1, &viewport);
 		getCommandList()->RSSetScissorRects(1, &scissorRect);
 		getCommandList()->SetGraphicsRootSignature(rootSignature);
@@ -111,6 +113,8 @@ public:
 	}
 };
 
+// PSO: immutable pipeline state object, created once at startup
+// Root signature must exist before creating PSOs
 class PSOManager {
 public:
 	std::unordered_map<std::string, ID3D12PipelineState*> psos;
@@ -122,6 +126,8 @@ public:
 	}
 };
 
+// stays in the Upload heap: small and rewritten every frame, so no memcpy needed
+// is uniform across all vertices/pixels in one draw (time, lights...)
 class ConstantBuffer {
 public:
 	ID3D12Resource* constantBuffer;
@@ -161,6 +167,8 @@ public:
 			D3D12_RESOURCE_STATE_GENERIC_READ, NULL, __uuidof(ID3D12Resource), (void**)&constantBuffer);
 		hr = constantBuffer->Map(0, NULL, (void**)&buffer);
 	}
+
+	// Ring buffer of maxDrawCalls slots, so CPU never overwrites a slot the GPU may still be reading
 	// name = variable name
 	void update(std::string name, void* data) {
 		ConstantBufferVariable cbVariable = constantBufferData[name];
@@ -176,11 +184,13 @@ public:
 		return (constantBuffer->GetGPUVirtualAddress() + (offsetIndex * cbSizeInBytes));
 	}
 };
+// small program run in parallel on the GPU
 // always have a pair of VS and PS
+// VS output struct must match PS input struct
 class Shaders {
 public:
-	ID3DBlob* vertexShader; // translation to clip space
-	ID3DBlob* pixelShader;  // calcute colour for every covered pixel
+	ID3DBlob* vertexShader; // transform to clip space, outputs position and attributes to interpolate
+	ID3DBlob* pixelShader;  // calculate colour for every covered pixel with consuming interpolated attributes
 	std::string vertexShaderStr;
 	std::string pixelShaderStr;
 
@@ -218,6 +228,8 @@ public:
 			exit(0);
 		}
 	}
+	// reads cbuffer names, variable names, offsets and sizes from the compiled blob
+	// removes the need for hand-written CPU structs and manual padding
 	void reflect(Core* core, ID3DBlob* shader, std::vector<ConstantBuffer>& targetBuffers);
 	void apply(Core* core) {
 		for (int i = 0; i < vsConstantBuffers.size(); i++) {
@@ -240,6 +252,7 @@ public:
 		}
 	}
 };
+// compile each shader once, reuse by name
 class ShadersManager {
 public:
 	std::map<std::string, Shaders> shaders;

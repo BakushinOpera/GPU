@@ -45,8 +45,8 @@ public:
 			D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
 		// fill in view
 		vbView.BufferLocation = vertexBuffer->GetGPUVirtualAddress();
-		vbView.StrideInBytes = vertexSizeInBytes;
-		vbView.SizeInBytes = numVertices * vertexSizeInBytes;
+		vbView.StrideInBytes = vertexSizeInBytes; //sizeof(PRIM_VERTEX)
+		vbView.SizeInBytes = numVertices * vertexSizeInBytes; // total size of the buffer
 	}
 	void init(Core* core) {
 		vertices[0].position = Vec3(0, 1.0f, 0);
@@ -86,10 +86,13 @@ public:
 		psos.createPSO(core, name, shaders->vertexShader, shaders->pixelShader, prim.inputLayoutDesc);
 	}
 
+	// every draw must update all its variable before apply
 	void draw(Core* core, PSOManager& psos, void* data, void* time) {
 		core->beginRenderPass();
+		// update() writes a variable into the current slot
 		shaders->updateConstantBuffers("lights", data);
 		shaders->updateConstantBuffers("time", time);
+		// binds the current slot's GPU address, then next() advances to a fresh slot
 		shaders->apply(core);
 		psos.bind(core, name);
 		prim.draw(core);
@@ -145,6 +148,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	//std::vector<std::pair<std::string, void*>> list;
 
 	while (1) {
+		// CPU (recording): update() writes CB data immediately ->
+						// -> beginRenderPass records viewport/root signature -> 
+						// -> apply() records root slot = current CB slot address, then next() ->
+						// -> bind PSO -> record draw
 		core.beginFrame();
 		win.processMessages();
 
@@ -159,6 +166,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		}
 		prim.draw(&core, psos, lights, &time);
 		if (win.keys[VK_ESCAPE] == 1) break;
+		// ExecuteCommandLists submits everything, and GPU starts work
+		// IA reads vertices -> VS -> viewport transform + rasterize/interpolate ->
+		// -> PS reads cbuffer via b0 -> root slot -> CB slot address -> writes colour to back buffer ->
+		// -> present
 		core.finishFrame();
 	}
 	core.flushGraphicsQueue();

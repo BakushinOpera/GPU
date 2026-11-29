@@ -146,10 +146,12 @@ void Core::init(HWND hwnd, int _width, int _height) {
 	scissorRect.right = _width;
 	scissorRect.bottom = _height;
 
+	// root signature: declares the binding slots for a draw
 	// create root signature -- allows drawing
 	// update root signature
 	std::vector<D3D12_ROOT_PARAMETER> parameters;
 	D3D12_ROOT_PARAMETER rootParameterCBVS;
+	// a GPU address placed directly in the slot (CBVs)
 	rootParameterCBVS.ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 	rootParameterCBVS.Descriptor.ShaderRegister = 0; // Register(b0)
 	rootParameterCBVS.Descriptor.RegisterSpace = 0;
@@ -228,6 +230,7 @@ void Core::uploadResource(ID3D12Resource* dstResource, const void* data, unsigne
 		getCommandList()->CopyTextureRegion(&dst, 0, 0, 0, &src, NULL);
 	}
 	else {
+		// move data from upload heap to default heap
 		getCommandList()->CopyBufferRegion(dstResource, 0, uploadBuffer, 0, size);
 	}
 	Barrier::add(dstResource, D3D12_RESOURCE_STATE_COPY_DEST, targetState, getCommandList());
@@ -345,6 +348,7 @@ void Shaders::reflect(Core* core, ID3DBlob* shader, std::vector<ConstantBuffer>&
 			D3D12_SHADER_VARIABLE_DESC vDesc;
 			var->GetDesc(&vDesc);
 			ConstantBufferVariable bufferVariable;
+			// offsets are decided by the HLSL compiler (16-byte packing)
 			bufferVariable.offset = vDesc.StartOffset;
 			bufferVariable.size = vDesc.Size;
 			buffer.constantBufferData.insert({ vDesc.Name, bufferVariable });
