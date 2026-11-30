@@ -5,6 +5,8 @@
 #include "Math.h"
 #include <time.h>
 #include <cmath>
+#include "Mesh.h"
+#include "Camera.h"
 
 struct PRIM_VERTEX {
 	Vec3 position;
@@ -136,35 +138,47 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 	PSOManager psos;
 	ShadersManager shadersManager;
-	shadersManager.load(&core, "VertexShader", "PixelShader", "Triangle");
-	Shaders& s = shadersManager.get("Triangle");
+	shadersManager.load(&core, "VertexShader", "PixelShader", "StaticModel");
+	Shaders& s = shadersManager.get("StaticModel");
 
-	ScreenPrimitiveToDraw prim;
-	prim.init(&core, psos, &s, "Triangle");
+	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 
+	//Sphere sphere;
+	//sphere.init(&core, &s, psos);
+	StaticMesh sm;
+	sm.load(&core, "acacia_003/acacia_003.gem");
+	
 	Timer timer;
 	float time = 0;
 	Vec4 lights[4];
 	//std::vector<std::pair<std::string, void*>> list;
 
+	Camera cam;
+	Matrix planeWorld, p, w;
+	//planeWorld = planeWorld.identity();
+	w = w.scaling(Vec3(0.01f, 0.01f, 0.01f));
+	p = p.Perspective_Proj(100, 0.1, 45.0f, 1024.0f / 768.0f);
+
 	while (1) {
 		// CPU (recording): update() writes CB data immediately ->
-						// -> beginRenderPass records viewport/root signature -> 
-						// -> apply() records root slot = current CB slot address, then next() ->
-						// -> bind PSO -> record draw
+			// -> beginRenderPass records viewport/root signature -> 
+			// -> apply() records root slot = current CB slot address, then next() ->
+			// -> bind PSO -> record draw
 		core.beginFrame();
 		win.processMessages();
+
+		core.beginRenderPass();
 
 		 // lights spinning
 		time += timer.dt();
 
-		for (int i = 0; i < 4; i++) {
-			float angle = time + (i * M_PI / 2.0f);
-			lights[i] = Vec4(1024 / 2.0f + (cosf(angle) * (768 * 0.3f)),
-							 1024 / 2.0f + (sinf(angle) * (768 * 0.3f)),
-							 0, 0);
-		}
-		prim.draw(&core, psos, lights, &time);
+		Vec3 from = Vec3(11 * cos(time), 5, 11 * sinf(time));
+		Matrix v = Matrix::LookAt(from, Vec3(0, 1, 0), Vec3(0, 1, 0));
+		Matrix vp = p.mul(v); // v*p
+
+		sm.draw(&core, psos, &s, &w, &vp);
+
+		cam.Spin(time, Vec3(0, 0, 0));
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work
 		// IA reads vertices -> VS -> viewport transform + rasterize/interpolate ->

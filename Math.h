@@ -166,6 +166,14 @@ public:
 		);
 	}
 	
+	Matrix scaling(Vec3 v) {
+		Matrix r = identity();
+		r.a[0][0] = v.x;
+		r.a[1][1] = v.y;
+		r.a[2][2] = v.z;
+		return r;
+	}
+
 	static Matrix Rotation_X(float th) {
 		float c = cos(th), s = std::sin(th);
 		Matrix r = identity();
