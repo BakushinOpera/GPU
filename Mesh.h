@@ -3,6 +3,7 @@
 #include <d3d12.h>
 #include "Core.h"
 #include "GEMLoader.h"
+#include "Shader.h"
 
 struct STATIC_VERTEX {
 	Vec3 pos;
@@ -39,8 +40,6 @@ public:
 	D3D12_INDEX_BUFFER_VIEW ibView;
 	D3D12_INPUT_LAYOUT_DESC inputLayoutDesc;
 	unsigned int numMeshIndices;
-	Shaders* shaders;
-	std::string name;
 
 	void init(Core* core, void* vertices, int vertexSizeInBytes, int numVertices,
 		unsigned int* indices, int numIndices) {
@@ -140,7 +139,7 @@ public:
 class Plane {
 public:
 	Mesh mesh;
-	void init(Core* core, Shaders* shader,PSOManager& psos){
+	void init(Core* core){
 		std::vector<STATIC_VERTEX> vertices;
 		vertices.push_back(addVertex(Vec3(-15, 0, -15), Vec3(0, 1, 0), 0, 0));
 		vertices.push_back(addVertex(Vec3(15, 0, -15), Vec3(0, 1, 0), 1, 0));
@@ -163,8 +162,9 @@ public:
 	}
 };
 class Cube {
+public:
 	Mesh mesh;
-	void init(Core* core, Shaders* shader, PSOManager& psos) {
+	void init(Core* core) {
 		std::vector<STATIC_VERTEX> vertices;
 		Vec3 p0 = Vec3(-1.0f, -1.0f, -1.0f);
 		Vec3 p1 = Vec3(1.0f, -1.0f, -1.0f);
@@ -189,6 +189,21 @@ class Cube {
 		vertices.push_back(addVertex(p0, Vec3(-1.0f, 0.0f, 0.0f), 1.0f, 1.0f));
 		vertices.push_back(addVertex(p3, Vec3(-1.0f, 0.0f, 0.0f), 1.0f, 0.0f));
 		vertices.push_back(addVertex(p7, Vec3(-1.0f, 0.0f, 0.0f), 0.0f, 0.0f));
+
+		vertices.push_back(addVertex(p1, Vec3(1.0f, 0.0f, 0.0f), 0.0f, 1.0f));
+		vertices.push_back(addVertex(p5, Vec3(1.0f, 0.0f, 0.0f), 1.0f, 1.0f));
+		vertices.push_back(addVertex(p6, Vec3(1.0f, 0.0f, 0.0f), 1.0f, 0.0f));
+		vertices.push_back(addVertex(p2, Vec3(1.0f, 0.0f, 0.0f), 0.0f, 0.0f));
+
+		vertices.push_back(addVertex(p3, Vec3(0.0f, 1.0f, 0.0f), 0.0f, 1.0f));
+		vertices.push_back(addVertex(p2, Vec3(0.0f, 1.0f, 0.0f), 1.0f, 1.0f));
+		vertices.push_back(addVertex(p6, Vec3(0.0f, 1.0f, 0.0f), 1.0f, 0.0f));
+		vertices.push_back(addVertex(p7, Vec3(0.0f, 1.0f, 0.0f), 0.0f, 0.0f));
+
+		vertices.push_back(addVertex(p4, Vec3(0.0f, -1.0f, 0.0f), 0.0f, 1.0f));
+		vertices.push_back(addVertex(p5, Vec3(0.0f, -1.0f, 0.0f), 1.0f, 1.0f));
+		vertices.push_back(addVertex(p1, Vec3(0.0f, -1.0f, 0.0f), 1.0f, 0.0f));
+		vertices.push_back(addVertex(p0, Vec3(0.0f, -1.0f, 0.0f), 0.0f, 0.0f));
 
 		std::vector<unsigned int> indices;
 		indices.push_back(0); indices.push_back(1); indices.push_back(2);
@@ -215,6 +230,35 @@ class Cube {
 		return v;
 	}
 };
+class CubeWorld {
+public:
+	std::vector<Cube*> cubes;
+	Cube cube;
+
+	void init(Core* core) {
+		cube.init(core);
+		//for (int i = 0;i < nums;i++) {
+		//	Cube* cube = new Cube();
+		//	cube->init(core);
+		//	cubes.push_back(cube);
+		//}
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp) {
+		Matrix cubeWorld;
+		cubeWorld = cubeWorld.identity();
+		s->updateConstantBuffers("W", &cubeWorld);
+		s->updateConstantBuffers("VP", vp);
+		s->apply(core);
+		psos.bind(core, "StaticModel");
+		cube.mesh.draw(core);
+		cubeWorld = cubeWorld.Translation(5, 0, 0);
+		s->updateConstantBuffers("W", &cubeWorld);
+		s->updateConstantBuffers("VP", vp);
+		s->apply(core);
+		psos.bind(core, "StaticModel");
+		cube.mesh.draw(core);
+	}
+};
 class Sphere {
 public:
 	Mesh mesh;
@@ -223,7 +267,7 @@ public:
 	void init(Core* core, Shaders* shader, PSOManager& psos) {
 		std::vector<STATIC_VERTEX> vertices;
 		std::vector<unsigned int> indices;
-		Vec3 normal = {0,1,0};
+		Vec3 normal;
 		for (int lat = 0; lat <= rings; lat++) {
 			float theta = lat * M_PI / rings;
 			float sinTheta = sinf(theta);

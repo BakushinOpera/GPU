@@ -64,6 +64,9 @@ void Window::create(int window_width, int window_height, const std::string windo
 
 	width = window_width;
 	height = window_height;
+	mousex = mousey = 0;
+	std::fill(keys, keys + 256, 0);
+	std::fill(mouseButtons, mouseButtons + 3, 0);
 	DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
 	hwnd = CreateWindowEx(WS_EX_APPWINDOW, wname.c_str(), wname.c_str(), style,
 		window_x, window_y, width, height, NULL, NULL, hinstance, this);

@@ -1,5 +1,5 @@
 #define _USE_MATH_DEFINES
-#include <Windows.h>
+#include <windows.h>
 #include "Window.h"
 #include "Core.h"
 #include "Math.h"
@@ -7,6 +7,7 @@
 #include <cmath>
 #include "Mesh.h"
 #include "Camera.h"
+#include "Shader.h"
 
 struct PRIM_VERTEX {
 	Vec3 position;
@@ -133,6 +134,7 @@ public:
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nCmdShow) {
 	Window win;
 	win.create(1024, 768, "Window", 0, 0);
+
 	Core core;
 	core.init(win.hwnd, win.width, win.height);
 
@@ -146,16 +148,23 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	//Sphere sphere;
 	//sphere.init(&core, &s, psos);
 	StaticMesh sm;
-	sm.load(&core, "acacia_003/acacia_003.gem");
+	sm.load(&core, "Resource/acacia_003/acacia_003.gem");
 	
 	Timer timer;
-	float time = 0;
+	float time = 0, dt = 0;
 	Vec4 lights[4];
 	//std::vector<std::pair<std::string, void*>> list;
 
 	Camera cam;
+
+	float x = win.width / 2, y = win.height / 2;
+	POINT pt;
+	pt.x = x;pt.y = y;
+	float dx = win.mousex - pt.x, dy = win.mousey - pt.y;
+	ClientToScreen(win.hwnd, &pt);
+
 	Matrix planeWorld, p, w;
-	//planeWorld = planeWorld.identity();
+	planeWorld = planeWorld.identity();
 	w = w.scaling(Vec3(0.01f, 0.01f, 0.01f));
 	p = p.Perspective_Proj(100, 0.1, 45.0f, 1024.0f / 768.0f);
 
@@ -170,15 +179,24 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		core.beginRenderPass();
 
 		 // lights spinning
-		time += timer.dt();
+		dt = timer.dt();
+		//time += dt;
 
-		Vec3 from = Vec3(11 * cos(time), 5, 11 * sinf(time));
-		Matrix v = Matrix::LookAt(from, Vec3(0, 1, 0), Vec3(0, 1, 0));
+		dx = win.mousex - x, dy = win.mousey - y;
+		SetCursorPos(pt.x, pt.y);
+		ShowCursor(false);
+		
+		cam.Move(win, dt);
+		cam.Direction(dt, dx, dy);
+
+		//Vec3 from = Vec3(11 * cos(time), 5, 11 * sinf(time));
+		//Matrix v = Matrix::LookAt(from, Vec3(0, 1, 0), Vec3(0, 1, 0));
+		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
 		sm.draw(&core, psos, &s, &w, &vp);
 
-		cam.Spin(time, Vec3(0, 0, 0));
+		
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work
 		// IA reads vertices -> VS -> viewport transform + rasterize/interpolate ->
