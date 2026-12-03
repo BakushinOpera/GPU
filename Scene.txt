@@ -1,0 +1,6 @@
+skybox Resources/Sky/...
+font Resources/font.png
+model tree01 Resources/Trees/acacia.gem    10 0 5 0.01  collide=2,2,2
+model tree01 Resources/Containers/Containers.gem    3 0 8 0.02  collide=auto
+trigger
+

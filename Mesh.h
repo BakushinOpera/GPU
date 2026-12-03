@@ -141,6 +141,21 @@ public:
 		}
 	}
 };
+class StaticModels {
+public:
+	std::map<std::string, StaticMesh> models;
+	void load(Core* core, std::string name, TextureManager* tm) {
+		if (models.find(name) != models.end()) return;
+		StaticMesh m;
+		m.load(core, name, tm);
+		models.insert({ name, m });
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp, TextureManager* tm) {
+		for (std::map<std::string, StaticMesh>::iterator it = models.begin(); it != models.end();it++) {
+			it->second.draw(core, psos, s, planeWorld, vp, tm);
+		}
+	}
+};
 
 class Plane {
 public:

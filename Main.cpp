@@ -145,7 +145,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 
-	StaticMesh sm;
+	StaticModels sm;
 	TextureManager tm;
 	sm.load(&core, "Resources/Containers/Containers.gem", &tm);
 	sm.load(&core, "Resources/Trees/acacia.gem", &tm);
@@ -162,6 +162,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	pt.x = x;pt.y = y;
 	float dx = win.mousex - pt.x, dy = win.mousey - pt.y;
 	ClientToScreen(win.hwnd, &pt);
+	ShowCursor(false);
 
 	Matrix planeWorld, p, w;
 	planeWorld = planeWorld.identity();
@@ -184,7 +185,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
-		ShowCursor(false);
 		
 		cam.Move(win, dt);
 		cam.Direction(dt, dx, dy);
