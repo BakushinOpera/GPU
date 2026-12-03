@@ -8,6 +8,11 @@
 #include "Mesh.h"
 #include "Camera.h"
 #include "Shader.h"
+#include <fstream>
+#include <sstream>
+#include <string>
+#include "Debug.h"
+#include <algorithm>
 
 struct PRIM_VERTEX {
 	Vec3 position;
@@ -102,6 +107,56 @@ public:
 	}
 };
 
+// convert text file to a table that every data in propriate format
+Table read(std::string filename) {
+	Table table;
+	std::ifstream file(filename);
+	std::string line;
+	while (std::getline(file, line)) {
+		if (line.empty() || line[0] == '#')continue;
+		std::istringstream ss(line);
+		std::string type;
+		ss >> type;
+		if (type == "model") {
+			object ob;
+			std::string type2, collide;
+			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> collide;
+			if (ss.fail()) continue;
+
+			std::string value = collide.substr(collide.find('=')+1);
+			// if the collision box is automatically calculated or given of this model
+			if (value == "auto") {
+				ob.autoCollide = true;
+			}
+			else {
+				ob.autoCollide = false;
+				std::replace(value.begin(), value.end(), ',', ' ');
+				std::istringstream ss(value);
+				ss >> ob.sizeWHL.x >> ob.sizeWHL.y >> ob.sizeWHL.z;
+			}
+			if (type2 == "static") {
+				table["StaticModels"].push_back(ob);
+			}
+			else if (type2 == "animated") {
+				//...todo...I think
+				table["AnimatedModels"].push_back(ob);
+			}
+			else continue;
+		}
+		else if (type == "skybox") {
+			std::string path;
+			ss >> path;
+		}
+		else if (type == "font") {
+			std::string name, path;
+			ss >> name >> path;
+		}
+		else if (type == "trigger") {
+
+		}
+	}
+	return table;
+}
 class Timer{
 private:
 	LARGE_INTEGER freq;   // Frequency of the performance counter
@@ -141,14 +196,17 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	PSOManager psos;
 	ShadersManager shadersManager;
 	shadersManager.load(&core, "VertexShader", "PixelShader", "StaticModel");
+	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	Shaders& s = shadersManager.get("StaticModel");
+	Shaders& sDebug = shadersManager.get("Debug");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
+	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 
-	StaticModels sm;
+	Table table = read("scene.txt");
 	TextureManager tm;
-	sm.load(&core, "Resources/Containers/Containers.gem", &tm);
-	sm.load(&core, "Resources/Trees/acacia.gem", &tm);
+	ModelManager models;
+	models.build(&core, &tm, table);
 
 	Timer timer;
 	float time = 0, dt = 0;
@@ -169,6 +227,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	w = w.scaling(Vec3(0.01f, 0.01f, 0.01f));
 	p = p.Perspective_Proj(100, 0.1, 45.0f, 1024.0f / 768.0f);
 
+
+	DebugDraw debugDraw(&core);
+
 	while (1) {
 		// CPU (recording): update() writes CB data immediately ->
 			// -> beginRenderPass records viewport/root signature -> 
@@ -181,7 +242,6 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		 // lights spinning
 		dt = timer.dt();
-		//time += dt;
 
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
@@ -192,7 +252,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
-		sm.draw(&core, psos, &s, &w, &vp, &tm);
+		models.draw(&core, psos, &s, &vp, &tm);
+
+		// draw collision boxes
+		for (auto& it : models.staticModels) {
+			debugDraw.draw(&core, psos, &sDebug, &vp, it.ob.worldBox);
+		}
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work

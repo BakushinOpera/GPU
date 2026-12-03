@@ -179,6 +179,13 @@ public:
 		r.a[2][2] = v.z;
 		return r;
 	}
+	Matrix scaling(float v) {
+		Matrix r = identity();
+		r.a[0][0] = v;
+		r.a[1][1] = v;
+		r.a[2][2] = v;
+		return r;
+	}
 
 	static Matrix Rotation_X(float th) {
 		float c = cos(th), s = std::sin(th);
@@ -206,6 +213,13 @@ public:
 		r.a[0][3] = tx;
 		r.a[1][3] = ty;
 		r.a[2][3] = tz;
+		return r;
+	}
+	static Matrix Translation(Vec3& v) {
+		Matrix r = identity();
+		r.a[0][3] = v.x;
+		r.a[1][3] = v.y;
+		r.a[2][3] = v.z;
 		return r;
 	}
 	static Matrix Scaling(float sx, float sy, float sz) {

@@ -5,6 +5,8 @@
 #include "GEMLoader.h"
 #include "Shader.h"
 #include "Texture.h"
+#include "Box.h"
+#include <variant>
 
 struct STATIC_VERTEX {
 	Vec3 pos;
@@ -110,12 +112,14 @@ class StaticMesh {
 public:
 	std::vector<Mesh*> meshes;
 	std::vector<std::string> textureFilenames;
+	Box localBox;
 
 	// load meshes into vector
 	void load(Core* core, std::string filename, TextureManager* tm) {
 		GEMLoader::GEMModelLoader loader;
 		std::vector<GEMLoader::GEMMesh> gemmeshes;
 		loader.load(filename, gemmeshes);
+		Vec3 vmin = { FLT_MAX,FLT_MAX,FLT_MAX }, vmax = { -FLT_MAX,-FLT_MAX,-FLT_MAX };
 		for (int i = 0; i < gemmeshes.size(); i++) {
 			Mesh* mesh = new Mesh();
 			std::vector<STATIC_VERTEX> vertices;
@@ -123,15 +127,24 @@ public:
 				STATIC_VERTEX v;
 				memcpy(&v, &gemmeshes[i].verticesStatic[j], sizeof(STATIC_VERTEX));
 				vertices.push_back(v);
+
+				vmin.x = std::min<float>(vmin.x, v.pos.x);
+				vmin.y = std::min<float>(vmin.y, v.pos.y);
+				vmin.z = std::min<float>(vmin.z, v.pos.z);
+				vmax.x = std::max<float>(vmax.x, v.pos.x);
+				vmax.y = std::max<float>(vmax.y, v.pos.y);
+				vmax.z = std::max<float>(vmax.z, v.pos.z);
 			}
 			textureFilenames.push_back(gemmeshes[i].material.find("albedo").getValue());
 			tm->load(core, gemmeshes[i].material.find("albedo").getValue());
 			mesh->init(core, vertices, gemmeshes[i].indices);
 			meshes.push_back(mesh);
 		}
+		localBox.min = vmin;
+		localBox.max = vmax;
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp, TextureManager* tm) {
-		s->updateConstantBuffers("W", planeWorld);
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm) {
+		s->updateConstantBuffers("W", w);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);
 		psos.bind(core, "StaticModel");
@@ -141,18 +154,84 @@ public:
 		}
 	}
 };
-class StaticModels {
+
+struct object {
+	std::string name;
+	std::string meshPath;
+	Vec3 pos;
+	float scale;
+	bool autoCollide;
+	Vec3 sizeWHL;
+	Box worldBox;
+};
+using Variance = std::variant<std::string, object>;
+using Table = std::map<std::string, std::vector<Variance>>;
+class StaticModel {
 public:
-	std::map<std::string, StaticMesh> models;
-	void load(Core* core, std::string name, TextureManager* tm) {
-		if (models.find(name) != models.end()) return;
-		StaticMesh m;
-		m.load(core, name, tm);
-		models.insert({ name, m });
+	StaticMesh* mesh;
+	object ob;
+	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm) {
+		mesh->draw(core, psos, s, &w, vp, tm);
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp, TextureManager* tm) {
-		for (std::map<std::string, StaticMesh>::iterator it = models.begin(); it != models.end();it++) {
-			it->second.draw(core, psos, s, planeWorld, vp, tm);
+};
+class AnimatedModel {
+public:
+	object ob;
+	//...animation things todo
+	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm) {
+		//ob->mesh->draw(core, psos, s, &w, vp, tm);
+	}
+};
+class ModelManager {
+public:
+	std::map<std::string, StaticMesh> meshes;
+	//std::map<std::string, AnimatedMesh> meshes;
+	std::vector<StaticModel> staticModels;
+	//std::vector<AnimatedModel> animatedModels;
+
+	void load(Core* core, TextureManager* tm, std::string meshName, StaticModel& sm) {
+		if (meshes.find(meshName) != meshes.end()) {
+			auto it = meshes.find(meshName);
+			sm.mesh = &it->second;
+		}
+		else {
+			StaticMesh m;
+			m.load(core, meshName, tm);
+			auto it = meshes.insert({ meshName, m });
+			sm.mesh = &it.first->second;
+		}
+		if (sm.ob.autoCollide == true) {
+			sm.ob.worldBox.min = sm.mesh->localBox.min * sm.ob.scale + sm.ob.pos;
+			sm.ob.worldBox.max = sm.mesh->localBox.max * sm.ob.scale + sm.ob.pos;
+		}
+		else {
+			// min = (x-w/2, y, z-l/2), max = (x+w/2, y+h, z+l/2)
+			sm.ob.worldBox.min = Vec3(sm.ob.pos.x - sm.ob.sizeWHL.x / 2, sm.ob.pos.y, sm.ob.pos.z - sm.ob.sizeWHL.z / 2);
+			sm.ob.worldBox.max = Vec3(sm.ob.pos.x + sm.ob.sizeWHL.x / 2, sm.ob.pos.y + sm.ob.sizeWHL.y, sm.ob.pos.z + sm.ob.sizeWHL.z / 2);
+		}
+		
+		staticModels.push_back(sm);
+	}
+	void build(Core* core, TextureManager* tm, Table& table) {
+		for (auto& v: table["StaticModels"]) {
+			object& ob = std::get<object>(v);
+			StaticModel sm;
+			sm.ob = ob;
+			load(core, tm, ob.meshPath, sm);
+		}
+		//for (auto& v : table["AnimatedModels"]) {
+		//	object& ob = std::get<object>(v);
+		//	StaticModel sm;
+		//	sm.ob = ob;
+		//	load(core, tm, ob.meshPath, sm);
+		//}
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm) {
+		for (int i = 0;i < staticModels.size();i++) {
+			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
+			Matrix t = t.Translation(staticModels[i].ob.pos);
+			w = t.mul(w);
+			staticModels[i].draw(core, psos, s, w, vp, tm);
 		}
 	}
 };
