@@ -26,5 +26,12 @@ void Shaders::reflect(Core* core, ID3DBlob* shader, std::vector<ConstantBuffer>&
 		buffer.init(core, cbDesc.Size);
 		targetBuffers.push_back(buffer);
 	}
+	for (int i = 0; i < desc.BoundResources; i++) {
+		D3D12_SHADER_INPUT_BIND_DESC bindDesc;
+		reflection->GetResourceBindingDesc(i, &bindDesc);
+		if (bindDesc.Type == D3D_SIT_TEXTURE) {
+			textureBindPoints.insert({ bindDesc.Name, bindDesc.BindPoint });
+		}
+	}
 	reflection->Release();
 }

@@ -1,3 +1,7 @@
+//Texture2D albedo: register(t0);
+Texture2D tex: register(t0);
+Texture2D normalMap: register(t1);
+SamplerState samplerLinear: register(s0);
 cbuffer bufferName {
 	float time;
 	float2 lights[4];
@@ -12,6 +16,8 @@ struct PS_INPUT {
 	float2 TexCoords: TEXCOORD;
 };
 float4 PS(PS_INPUT input) : SV_Target0{
-	return float4(abs(normalize(input.Normal)) * 0.9f, 1.0);
-	//return float4(normalize(input.Normal) * 0.9f, 1.0);
+	float4 colour = tex.Sample(samplerLinear, input.TexCoords);
+	float4 normals = normalMap.Sample(samplerLinear, input.TexCoords);
+	if(colour.a < 0.5) discard;
+	return float4(colour.rgb, 1.0);
 }

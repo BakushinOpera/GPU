@@ -4,6 +4,7 @@
 #include "Core.h"
 #include "GEMLoader.h"
 #include "Shader.h"
+#include "Texture.h"
 
 struct STATIC_VERTEX {
 	Vec3 pos;
@@ -108,8 +109,10 @@ public:
 class StaticMesh {
 public:
 	std::vector<Mesh*> meshes;
+	std::vector<std::string> textureFilenames;
+
 	// load meshes into vector
-	void load(Core* core, std::string filename) {
+	void load(Core* core, std::string filename, TextureManager* tm) {
 		GEMLoader::GEMModelLoader loader;
 		std::vector<GEMLoader::GEMMesh> gemmeshes;
 		loader.load(filename, gemmeshes);
@@ -121,16 +124,19 @@ public:
 				memcpy(&v, &gemmeshes[i].verticesStatic[j], sizeof(STATIC_VERTEX));
 				vertices.push_back(v);
 			}
+			textureFilenames.push_back(gemmeshes[i].material.find("albedo").getValue());
+			tm->load(core, gemmeshes[i].material.find("albedo").getValue());
 			mesh->init(core, vertices, gemmeshes[i].indices);
 			meshes.push_back(mesh);
 		}
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* planeWorld, void* vp, TextureManager* tm) {
 		s->updateConstantBuffers("W", planeWorld);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);
 		psos.bind(core, "StaticModel");
 		for (int i = 0;i < meshes.size();i++) {
+			s->updateTexturePS(core, "tex", tm->find(textureFilenames[i]));
 			meshes[i]->draw(core);
 		}
 	}

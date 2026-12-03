@@ -14,6 +14,7 @@ public:
 	ID3DBlob* status;
 	HRESULT hr;
 	std::vector<ConstantBuffer> vsConstantBuffers, psConstantBuffers;
+	std::map<std::string, int> textureBindPoints;
 
 	void init(Core* core, std::string vs, std::string ps) {
 		vertexShaderStr = Read(vs + ".txt");
@@ -67,6 +68,12 @@ public:
 			if (psConstantBuffers[i].constantBufferData.find(variablename) != psConstantBuffers[i].constantBufferData.end())
 				psConstantBuffers[i].update(variablename, data);
 		}
+	}
+	void updateTexturePS(Core* core, std::string name, int heapOffset) {
+		UINT bindPoint = textureBindPoints[name];
+		D3D12_GPU_DESCRIPTOR_HANDLE handle = core->srvHeap.gpuHandle;
+		handle.ptr = handle.ptr + (UINT64)(heapOffset - bindPoint) * (UINT64)core->srvHeap.incrementSize;
+		core->getCommandList()->SetGraphicsRootDescriptorTable(2, handle);
 	}
 };
 // compile each shader once, reuse by name

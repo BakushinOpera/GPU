@@ -145,11 +145,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 
-	//Sphere sphere;
-	//sphere.init(&core, &s, psos);
 	StaticMesh sm;
-	sm.load(&core, "Resource/acacia_003/acacia_003.gem");
-	
+	TextureManager tm;
+	sm.load(&core, "Resources/Containers/Containers.gem", &tm);
+	sm.load(&core, "Resources/Trees/acacia.gem", &tm);
+
 	Timer timer;
 	float time = 0, dt = 0;
 	Vec4 lights[4];
@@ -189,13 +189,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		cam.Move(win, dt);
 		cam.Direction(dt, dx, dy);
 
-		//Vec3 from = Vec3(11 * cos(time), 5, 11 * sinf(time));
-		//Matrix v = Matrix::LookAt(from, Vec3(0, 1, 0), Vec3(0, 1, 0));
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
-		sm.draw(&core, psos, &s, &w, &vp);
-
+		sm.draw(&core, psos, &s, &w, &vp, &tm);
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work

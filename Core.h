@@ -55,7 +55,32 @@ public:
 		fence->Release();
 	}
 };
+// for shader accessible resources
+class DescrptorHeap {
+public:
+	ID3D12DescriptorHeap* heap;
+	D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle; // for writing on the CPU
+	D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle; // for reading on the GPU
+	unsigned int incrementSize;
+	int used;
 
+	void init(ID3D12Device5* device, int num) {
+		D3D12_DESCRIPTOR_HEAP_DESC uavcbvHeapDesc = {};
+		uavcbvHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+		uavcbvHeapDesc.NumDescriptors = num;
+		uavcbvHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+		device->CreateDescriptorHeap(&uavcbvHeapDesc, IID_PPV_ARGS(&heap));
+		cpuHandle = heap->GetCPUDescriptorHandleForHeapStart();
+		gpuHandle = heap->GetGPUDescriptorHandleForHeapStart();
+		incrementSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+		used = 0;
+	}
+	D3D12_CPU_DESCRIPTOR_HANDLE getNextCPUHandle() {
+		if (used > 0) cpuHandle.ptr += incrementSize;
+		used++;
+		return cpuHandle;
+	}
+};
 class Core {
 public:
 	IDXGIAdapter1* adapter;
@@ -76,6 +101,8 @@ public:
 	ID3D12DescriptorHeap* dsvHeap;
 	ID3D12Resource* dsv;
 	D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle;
+
+	DescrptorHeap srvHeap;
 
 	D3D12_VIEWPORT viewport;
 	D3D12_RECT scissorRect;
@@ -107,6 +134,7 @@ public:
 		getCommandList()->RSSetViewports(1, &viewport);
 		getCommandList()->RSSetScissorRects(1, &scissorRect);
 		getCommandList()->SetGraphicsRootSignature(rootSignature);
+		getCommandList()->SetDescriptorHeaps(1, &srvHeap.heap);
 	}
 	int frameIndex() {
 		return swapchain->GetCurrentBackBufferIndex();
@@ -184,89 +212,3 @@ public:
 		return (constantBuffer->GetGPUVirtualAddress() + (offsetIndex * cbSizeInBytes));
 	}
 };
-// small program run in parallel on the GPU
-// always have a pair of VS and PS
-// VS output struct must match PS input struct
-//class Shaders {
-//public:
-//	ID3DBlob* vertexShader; // transform to clip space, outputs position and attributes to interpolate
-//	ID3DBlob* pixelShader;  // calculate colour for every covered pixel with consuming interpolated attributes
-//	std::string vertexShaderStr;
-//	std::string pixelShaderStr;
-//
-//	ID3DBlob* status;
-//	HRESULT hr;
-//	std::vector<ConstantBuffer> vsConstantBuffers, psConstantBuffers;
-//
-//	void init(Core* core, std::string vs, std::string ps) {
-//		vertexShaderStr = Read(vs + ".txt");
-//		VS_compiler();
-//		reflect(core, vertexShader, vsConstantBuffers);
-//		pixelShaderStr = Read(ps + ".txt");
-//		PS_compiler();
-//		reflect(core, pixelShader, psConstantBuffers);
-//	}
-//	std::string Read(std::string filename) {
-//		std::ifstream file(filename);
-//		std::stringstream buffer;
-//		buffer << file.rdbuf();
-//		return buffer.str();
-//	}
-//	void VS_compiler() {
-//		hr = D3DCompile(vertexShaderStr.c_str(), strlen(vertexShaderStr.c_str()), NULL,
-//			NULL, NULL, "VS", "vs_5_0", 0, 0, &vertexShader, &status);
-//		if (FAILED(hr)) {
-//			MessageBoxA(NULL, (char*)status->GetBufferPointer(), "Vertex shader compilation failed", 0);
-//			exit(0);
-//		}
-//	}
-//	void PS_compiler() {
-//		hr = D3DCompile(pixelShaderStr.c_str(), strlen(pixelShaderStr.c_str()), NULL, NULL,
-//			NULL, "PS", "ps_5_0", 0, 0, &pixelShader, &status);
-//		if (FAILED(hr)) {
-//			MessageBoxA(NULL, (char*)status->GetBufferPointer(), "Shader compilation failed", 0);
-//			exit(0);
-//		}
-//	}
-//	// reads cbuffer names, variable names, offsets and sizes from the compiled blob
-//	// removes the need for hand-written CPU structs and manual padding
-//	void reflect(Core* core, ID3DBlob* shader, std::vector<ConstantBuffer>& targetBuffers);
-//	void apply(Core* core) {
-//		for (int i = 0; i < vsConstantBuffers.size(); i++) {
-//			core->getCommandList()->SetGraphicsRootConstantBufferView(0, vsConstantBuffers[i].getGPUAddress());
-//			vsConstantBuffers[i].next();
-//		}
-//		for (int i = 0; i < psConstantBuffers.size(); i++) {
-//			core->getCommandList()->SetGraphicsRootConstantBufferView(1, psConstantBuffers[i].getGPUAddress());
-//			psConstantBuffers[i].next();
-//		}
-//	}
-//	void updateConstantBuffers(std::string variablename, void* data) {
-//		for (int i = 0; i < vsConstantBuffers.size(); i++) {
-//			if (vsConstantBuffers[i].constantBufferData.find(variablename) != vsConstantBuffers[i].constantBufferData.end())
-//				vsConstantBuffers[i].update(variablename, data);
-//		}
-//		for (int i = 0; i < psConstantBuffers.size(); i++) {
-//			if (psConstantBuffers[i].constantBufferData.find(variablename) != psConstantBuffers[i].constantBufferData.end())
-//				psConstantBuffers[i].update(variablename, data);
-//		}
-//	}
-//};
-//// compile each shader once, reuse by name
-//class ShadersManager {
-//public:
-//	std::map<std::string, Shaders> shaders;
-//
-//	// name = shadername
-//	void load(Core* core, std::string vs, std::string ps, std::string name) {
-//		if (shaders.find(name) != shaders.end())
-//			return;
-//		Shaders s;
-//		s.init(core, vs, ps);
-//		shaders.insert({ name, s });
-//	}
-//	Shaders& get(std::string name) {
-//		if (shaders.find(name) == shaders.end()) exit(0);
-//		return shaders[name];
-//	}
-//};
