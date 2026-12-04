@@ -227,8 +227,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	w = w.scaling(Vec3(0.01f, 0.01f, 0.01f));
 	p = p.Perspective_Proj(100, 0.1, 45.0f, 1024.0f / 768.0f);
 
-
 	DebugDraw debugDraw(&core);
+
+	// directional light
+	// point to the sun
+	Light light;
 
 	while (1) {
 		// CPU (recording): update() writes CB data immediately ->
@@ -242,9 +245,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		 // lights spinning
 		dt = timer.dt();
-
+		time += dt;
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
+		
+		// move and collision response
 		Vec3 dest = cam.pos;
 		dest.x += cam.Move(win, dt).x;
 		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
@@ -259,7 +264,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
-		models.draw(&core, psos, &s, &vp, &tm);
+		models.draw(&core, psos, &s, &vp, &tm, &light);
 
 		// draw collision boxes
 		for (auto& it : models.staticModels) {

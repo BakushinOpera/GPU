@@ -15,6 +15,12 @@ struct STATIC_VERTEX {
 	float tu;
 	float tv;
 };
+struct Light {
+	Vec3 lightDir, lightColour;
+	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0.6, 0.6, 0.6)) {
+		lightDir = lightDir.normalize();
+	}
+};
 
 // update layout for shader
 class VertexLayoutCache {
@@ -111,7 +117,8 @@ public:
 class StaticMesh {
 public:
 	std::vector<Mesh*> meshes;
-	std::vector<std::string> textureFilenames;
+	std::vector<int> meshStart;
+	//std::vector<std::string> textureFilenames;
 	Box localBox;
 
 	// load meshes into vector
@@ -135,21 +142,46 @@ public:
 				vmax.y = std::max<float>(vmax.y, v.pos.y);
 				vmax.z = std::max<float>(vmax.z, v.pos.z);
 			}
-			textureFilenames.push_back(gemmeshes[i].material.find("albedo").getValue());
+			//textureFilenames.push_back(gemmeshes[i].material.find("albedo").getValue());
 			tm->load(core, gemmeshes[i].material.find("albedo").getValue());
+			//textureFilenames.push_back(gemmeshes[i].material.find("nh").getValue());
+			tm->load(core, gemmeshes[i].material.find("nh").getValue(), DXGI_FORMAT_R8G8B8A8_UNORM);
+
+			D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
+			D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			srvDesc.Texture2D.MipLevels = 1;
+			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("albedo").getValue())->tex, &srvDesc, srvHandle);
+			meshStart.push_back(core->srvHeap.used - 1);
+
+			srvHandle = core->srvHeap.getNextCPUHandle();
+			srvDesc = {};
+			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+			srvDesc.Texture2D.MipLevels = 1;
+			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("nh").getValue())->tex, &srvDesc, srvHandle);
+
 			mesh->init(core, vertices, gemmeshes[i].indices);
 			meshes.push_back(mesh);
 		}
 		localBox.min = vmin;
 		localBox.max = vmax;
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm, Light* light) {
+		s->updateConstantBuffers("lightDir", &light->lightDir);
+		s->updateConstantBuffers("lightColour", &light->lightColour);
 		s->updateConstantBuffers("W", w);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);
 		psos.bind(core, "StaticModel");
 		for (int i = 0;i < meshes.size();i++) {
-			s->updateTexturePS(core, "tex", tm->find(textureFilenames[i]));
+			//s->updateTexturePS(core, "tex", tm->find(textureFilenames[i]));
+			s->updateTexturePS(core, "tex", meshStart[i]);
+			//s->updateTexturePS(core, "nh", tm->find(textureFilenames[i]));
+			//s->updateTexturePS(core, "nh", meshStart[i]);
 			meshes[i]->draw(core);
 		}
 	}
@@ -170,8 +202,8 @@ class StaticModel {
 public:
 	StaticMesh* mesh;
 	object ob;
-	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm) {
-		mesh->draw(core, psos, s, &w, vp, tm);
+	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm, Light* light) {
+		mesh->draw(core, psos, s, &w, vp, tm, light);
 	}
 };
 class AnimatedModel {
@@ -226,12 +258,12 @@ public:
 		//	load(core, tm, ob.meshPath, sm);
 		//}
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light) {
 		for (int i = 0;i < staticModels.size();i++) {
 			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
 			Matrix t = t.Translation(staticModels[i].ob.pos);
 			w = t.mul(w);
-			staticModels[i].draw(core, psos, s, w, vp, tm);
+			staticModels[i].draw(core, psos, s, w, vp, tm, light);
 		}
 	}
 	bool collides(const Box& b) {

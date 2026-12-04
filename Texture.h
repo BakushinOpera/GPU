@@ -64,14 +64,18 @@ public:
 class TextureManager {
 public:
 	std::map<std::string, Texture> textures;
-	void load(Core* core, std::string name) {
+	void load(Core* core, std::string name, DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) {
 		if (textures.find(name) != textures.end()) return;
 		Texture t;
+		t.format = format;
 		t.read(core, name);
 		textures.insert({ name, t });
 	}
 	int find(std::string filename) {
 		if (textures.find(filename) != textures.end()) return textures[filename].heapOffset;
 		return 0;
+	}
+	Texture* get(std::string filename) {
+		return &textures[filename];
 	}
 };
