@@ -14,4 +14,9 @@ public:
 		Vec3 max = Vec3(local.max.x + x_, local.max.y + y_, local.max.z + z_);
 		return Box{ min, max };
 	}
+	static Box OffsetBox(const Box& local, Vec3 pos) {
+		Vec3 min = Vec3(local.min.x + pos.x, local.min.y + pos.y, local.min.z + pos.z);
+		Vec3 max = Vec3(local.max.x + pos.x, local.max.y + pos.y, local.max.z + pos.z);
+		return Box{ min, max };
+	}
 };

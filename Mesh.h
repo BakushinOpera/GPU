@@ -234,6 +234,13 @@ public:
 			staticModels[i].draw(core, psos, s, w, vp, tm);
 		}
 	}
+	bool collides(const Box& b) {
+		for (int i = 0;i < staticModels.size();i++) {
+			if (Box::Overlap(b, staticModels[i].ob.worldBox))
+				return true;
+		}
+		return false;
+	}
 };
 
 class Plane {

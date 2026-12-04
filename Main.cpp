@@ -245,8 +245,15 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
-		
-		cam.Move(win, dt);
+		Vec3 dest = cam.pos;
+		dest.x += cam.Move(win, dt).x;
+		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
+			cam.pos.x = dest.x;
+		}
+		dest.z += cam.Move(win, dt).z;
+		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
+			cam.pos.z = dest.z;
+		}
 		cam.Direction(dt, dx, dy);
 
 		Matrix v = cam.View;
