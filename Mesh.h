@@ -118,7 +118,6 @@ class StaticMesh {
 public:
 	std::vector<Mesh*> meshes;
 	std::vector<int> meshStart;
-	//std::vector<std::string> textureFilenames;
 	Box localBox;
 
 	// load meshes into vector
@@ -170,18 +169,17 @@ public:
 		localBox.min = vmin;
 		localBox.max = vmax;
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm, Light* light) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm, Light* light, float wave, float* time) {
 		s->updateConstantBuffers("lightDir", &light->lightDir);
 		s->updateConstantBuffers("lightColour", &light->lightColour);
+		s->updateConstantBuffers("wave", &wave);
+		s->updateConstantBuffers("time", time);
 		s->updateConstantBuffers("W", w);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);
 		psos.bind(core, "StaticModel");
 		for (int i = 0;i < meshes.size();i++) {
-			//s->updateTexturePS(core, "tex", tm->find(textureFilenames[i]));
 			s->updateTexturePS(core, "tex", meshStart[i]);
-			//s->updateTexturePS(core, "nh", tm->find(textureFilenames[i]));
-			//s->updateTexturePS(core, "nh", meshStart[i]);
 			meshes[i]->draw(core);
 		}
 	}
@@ -194,6 +192,7 @@ struct object {
 	float scale;
 	bool autoCollide;
 	Vec3 sizeWHL;
+	float wave = 0;
 	Box worldBox;
 };
 using Variance = std::variant<std::string, object>;
@@ -202,8 +201,8 @@ class StaticModel {
 public:
 	StaticMesh* mesh;
 	object ob;
-	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm, Light* light) {
-		mesh->draw(core, psos, s, &w, vp, tm, light);
+	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm, Light* light, float* time) {
+		mesh->draw(core, psos, s, &w, vp, tm, light, ob.wave, time);
 	}
 };
 class AnimatedModel {
@@ -258,12 +257,12 @@ public:
 		//	load(core, tm, ob.meshPath, sm);
 		//}
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
 		for (int i = 0;i < staticModels.size();i++) {
 			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
 			Matrix t = t.Translation(staticModels[i].ob.pos);
 			w = t.mul(w);
-			staticModels[i].draw(core, psos, s, w, vp, tm, light);
+			staticModels[i].draw(core, psos, s, w, vp, tm, light, time);
 		}
 	}
 	bool collides(const Box& b) {

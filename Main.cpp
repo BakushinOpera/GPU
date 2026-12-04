@@ -120,7 +120,7 @@ Table read(std::string filename) {
 		if (type == "model") {
 			object ob;
 			std::string type2, collide;
-			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> collide;
+			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> collide;
 			if (ss.fail()) continue;
 
 			std::string value = collide.substr(collide.find('=')+1);
@@ -264,7 +264,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
-		models.draw(&core, psos, &s, &vp, &tm, &light);
+		models.draw(&core, psos, &s, &vp, &tm, &light, &time);
 
 		// draw collision boxes
 		for (auto& it : models.staticModels) {
