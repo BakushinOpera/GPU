@@ -107,7 +107,7 @@ public:
 	}
 };
 
-// convert text file to a table that every data in propriate format
+// convert scene.txt file to a table that every data in propriate format
 Table read(std::string filename) {
 	Table table;
 	std::ifstream file(filename);
@@ -120,8 +120,11 @@ Table read(std::string filename) {
 		if (type == "model") {
 			object ob;
 			std::string type2, collide;
-			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> collide;
+			bool hidden = 0;
+			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> hidden >> collide;
 			if (ss.fail()) continue;
+
+			if (hidden) ob.visible = false;
 
 			std::string value = collide.substr(collide.find('=')+1);
 			// if the collision box is automatically calculated or given of this model
@@ -146,17 +149,109 @@ Table read(std::string filename) {
 		else if (type == "skybox") {
 			std::string path;
 			ss >> path;
+			//table["Skybox"].push_back(path); todo
 		}
 		else if (type == "font") {
-			std::string name, path;
-			ss >> name >> path;
+			std::string path;
+			ss >> path;
+			table["Font"].push_back(path);
 		}
 		else if (type == "trigger") {
+			trigger t;
+			Vec3 pos, sizeWHL;
+			ss >> t.name >> pos.x >> pos.y >> pos.z >> sizeWHL.x >> sizeWHL.y >> sizeWHL.z;
 
+			t.worldBox = Box::buildWorldBox(pos, sizeWHL);
+
+			std::string value;
+			while (ss >> value) {
+				size_t eqPos = value.find('=');
+				if (eqPos != std::string::npos) {
+					std::string action = value.substr(0, eqPos);
+					std::string param = value.substr(eqPos + 1);
+					t.actions.push_back({ action, param });
+				}
+			}
+			table["Trigger"].push_back(t);
 		}
 	}
 	return table;
 }
+
+struct dialogue {
+	std::string speaker;
+	std::string text;
+};
+class Dialogue {
+public:
+	std::unordered_map<std::string, std::vector<dialogue>> diaDatabase;
+	std::vector<dialogue> currentLines;
+	size_t currentLineIndex = 0;
+	bool isPlaying = false;
+
+	Dialogue() {};
+	void readDialogues(std::string filename) {
+		std::ifstream file(filename);
+		std::string line, current;
+		while (std::getline(file, line)) {
+			if (line.empty()) continue;
+			if (line.front() == '[' && line.back() == ']') {
+				current = line.substr(1, line.length() - 2);
+				diaDatabase[current] = std::vector<dialogue>();
+			}
+			else {
+				size_t pos = line.find('>');
+				if (pos != std::string::npos) {
+					std::string speaker = line.substr(0, pos);
+					std::string text = line.substr(pos + 1);
+					diaDatabase[current].push_back({ speaker, text });
+				}
+			}
+		}
+	}
+	void showDialogue(std::string& id) {
+		auto it = diaDatabase.find(id);
+		if (it != diaDatabase.end()) {
+			currentLines = it->second;
+			currentLineIndex = 0;
+			isPlaying = true;
+		}
+	}
+	void drawCurrentLine(Window& win, Core* core, PSOManager& psos, Shaders* s, Text* t, TextureManager* tm) {
+		if (isPlaying) {
+			auto& line = currentLines[currentLineIndex];
+			t->draw(win, core, psos, s, line.speaker, 0, 500, tm);
+			t->draw(win, core, psos, s, line.text, 0, 550, tm);
+		}
+	}
+	void nextLine() {
+		if (!isPlaying) return;
+		currentLineIndex++;
+		if (currentLineIndex >= currentLines.size()) {
+			isPlaying = false;
+			currentLines.clear();
+			currentLineIndex = 0;
+		}
+	}
+};
+class EventTrigger {
+public:
+	static void ExextueTrigger(trigger& t, Dialogue* dia, ModelManager* mm) {
+		for (auto& action : t.actions) {
+			if (action.type == "dialogue") {
+				dia->showDialogue(action.param);
+			}
+			else if (action.type == "show") {
+				for (int i = 0;i < mm->staticModels.size();i++) {
+					if (mm->staticModels[i].ob.name == action.param) {
+						mm->staticModels[i].ob.visible = true;
+					}
+					else continue;
+				}
+			}
+		}
+	}
+};
 class Timer{
 private:
 	LARGE_INTEGER freq;   // Frequency of the performance counter
@@ -197,21 +292,32 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	ShadersManager shadersManager;
 	shadersManager.load(&core, "VertexShader", "PixelShader", "StaticModel");
 	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
+	shadersManager.load(&core, "DialogueVertexShader", "DialoguePixelShader", "Text");
 	Shaders& s = shadersManager.get("StaticModel");
 	Shaders& sDebug = shadersManager.get("Debug");
+	Shaders& sText = shadersManager.get("Text");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
+	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 
 	Table table = read("scene.txt");
+
 	TextureManager tm;
 	ModelManager models;
 	models.build(&core, &tm, table);
 
+	// dialogues
+	Dialogue dia;
+	dia.readDialogues("Dialogues.txt");
+	Text text;
+	text.load(&core, &tm, table);
+
+	bool mousePressedLastFrame = false;
+
 	Timer timer;
 	float time = 0, dt = 0;
 	Vec4 lights[4];
-	//std::vector<std::pair<std::string, void*>> list;
 
 	Camera cam;
 
@@ -240,36 +346,54 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 			// -> bind PSO -> record draw
 		core.beginFrame();
 		win.processMessages();
-
 		core.beginRenderPass();
 
-		 // lights spinning
 		dt = timer.dt();
 		time += dt;
-		dx = win.mousex - x, dy = win.mousey - y;
-		SetCursorPos(pt.x, pt.y);
 		
 		// move and collision response
-		Vec3 dest = cam.pos;
-		dest.x += cam.Move(win, dt).x;
+		Vec3 dest = cam.pos, offset = cam.Move(win, dt);
+		dest.x += offset.x;
 		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
 			cam.pos.x = dest.x;
 		}
-		dest.z += cam.Move(win, dt).z;
+		else dest.x -= offset.x;
+		dest.z += offset.z;
 		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
 			cam.pos.z = dest.z;
 		}
+		else dest.z -= offset.z;
+
+		// mouse moving
+		dx = win.mousex - x, dy = win.mousey - y;
+		SetCursorPos(pt.x, pt.y);
 		cam.Direction(dt, dx, dy);
 
+		for (auto& it : table["Trigger"]) {
+			trigger& tri= std::get<trigger>(it);
+			if (!tri.isTrigger && Box::Overlap(Box::OffsetBox(cam.box, cam.pos), tri.worldBox)) {
+				tri.isTrigger = true;
+				EventTrigger::ExextueTrigger(tri, &dia, &models);
+			}
+		}
+		bool mouseState = win.mouseButtons[0];
+		if (mouseState && !mousePressedLastFrame) {
+			if (dia.isPlaying) dia.nextLine();
+		}
+		mousePressedLastFrame = mouseState;
+
+		// draw models
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
-
 		models.draw(&core, psos, &s, &vp, &tm, &light, &time);
 
 		// draw collision boxes
 		for (auto& it : models.staticModels) {
 			debugDraw.draw(&core, psos, &sDebug, &vp, it.ob.worldBox);
 		}
+
+		// draw dialogues
+		dia.drawCurrentLine(win, &core, psos, &sText, &text, &tm);
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work

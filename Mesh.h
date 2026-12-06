@@ -190,12 +190,23 @@ struct object {
 	std::string meshPath;
 	Vec3 pos;
 	float scale;
-	bool autoCollide;
+	bool autoCollide, visible = true;
 	Vec3 sizeWHL;
 	float wave = 0;
 	Box worldBox;
 };
-using Variance = std::variant<std::string, object>;
+struct triggerAction {
+	std::string type;
+	std::string param;
+};
+struct trigger {
+	std::string name;
+	Box worldBox;
+	bool isTrigger = false;
+	std::vector<triggerAction> actions;
+};
+
+using Variance = std::variant<std::string, object, trigger>;
 using Table = std::map<std::string, std::vector<Variance>>;
 class StaticModel {
 public:
@@ -237,8 +248,8 @@ public:
 		}
 		else {
 			// min = (x-w/2, y, z-l/2), max = (x+w/2, y+h, z+l/2)
-			sm.ob.worldBox.min = Vec3(sm.ob.pos.x - sm.ob.sizeWHL.x / 2, sm.ob.pos.y, sm.ob.pos.z - sm.ob.sizeWHL.z / 2);
-			sm.ob.worldBox.max = Vec3(sm.ob.pos.x + sm.ob.sizeWHL.x / 2, sm.ob.pos.y + sm.ob.sizeWHL.y, sm.ob.pos.z + sm.ob.sizeWHL.z / 2);
+			sm.ob.worldBox.min = Box::buildWorldBox(sm.ob.pos, sm.ob.sizeWHL).min;
+			sm.ob.worldBox.max = Box::buildWorldBox(sm.ob.pos, sm.ob.sizeWHL).max;
 		}
 		
 		staticModels.push_back(sm);
@@ -259,6 +270,9 @@ public:
 	}
 	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
 		for (int i = 0;i < staticModels.size();i++) {
+			// hidden model
+			if (!staticModels[i].ob.visible) continue;
+
 			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
 			Matrix t = t.Translation(staticModels[i].ob.pos);
 			w = t.mul(w);
@@ -267,10 +281,87 @@ public:
 	}
 	bool collides(const Box& b) {
 		for (int i = 0;i < staticModels.size();i++) {
+			// a hidden model has no collision
+			if (!staticModels[i].ob.visible) continue;
+
 			if (Box::Overlap(b, staticModels[i].ob.worldBox))
 				return true;
 		}
 		return false;
+	}
+};
+
+class Text {
+public:
+	std::string path;
+	Mesh mesh;
+	int meshStart;
+	void load(Core* core, TextureManager* tm, Table& table) {
+		path = std::get<std::string>(table["Font"][0]);
+		tm->load(core, path);
+		std::vector<STATIC_VERTEX> vertices;
+		Vec3 topleft = Vec3(0.0f, 0.0f, 0.0f);
+		Vec3 topright = Vec3(1.0f, 0.0f, 0.0f);
+		Vec3 bottomleft = Vec3(0.0f, 1.0f, 0.0f);
+		Vec3 bottomright = Vec3(1.0f, 1.0f, 0.0f);
+
+		vertices.push_back(addVertex(topleft, Vec3(0.0f, 0.0f, -1.0f), 0.0f, 0.0f));
+		vertices.push_back(addVertex(topright, Vec3(0.0f, 0.0f, -1.0f), 1.0f, 0.0f));
+		vertices.push_back(addVertex(bottomleft, Vec3(0.0f, 0.0f, -1.0f), 0.0f, 1.0f));
+		vertices.push_back(addVertex(bottomright, Vec3(0.0f, 0.0f, -1.0f), 1.0f, 1.0f));
+
+		std::vector<unsigned int> indices;
+		indices.push_back(0); indices.push_back(1); indices.push_back(2);
+		indices.push_back(1); indices.push_back(3); indices.push_back(2);
+
+		D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
+		D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+		srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		srvDesc.Texture2D.MipLevels = 1;
+		core->device->CreateShaderResourceView(tm->get(path)->tex, &srvDesc, srvHandle);
+		meshStart = core->srvHeap.used - 1;
+
+		mesh.init(core, vertices, indices);
+	}
+	void draw(Window& win, Core* core, PSOManager& psos, Shaders* s, std::string str, float x, float y, TextureManager* tm) {
+		Vec4 scrRec, uvRec;
+		int first = 32, cols = 15, rows = 8;
+		float sw = (float)tm->get(path)->width / cols;
+		float sh = (float)tm->get(path)->height / rows;
+		float StartX = x;
+		for (char c : str) {
+			int idx = c - first;
+			if (idx >= 0 && idx < cols * rows) {
+				int col = idx % cols, row = idx / cols;
+				uvRec = Vec4((float)col / cols, (float)row / rows, (float)1 / cols, (float)1 / rows);
+				float ndcX = x / win.width * 2 - 1;
+				float ndcY = 1 - y / win.height * 2;
+				scrRec = Vec4(ndcX, ndcY, (float)sw / win.width * 2, (float)sh / win.height * 2);
+				s->updateConstantBuffers("screenRect", &scrRec);
+				s->updateConstantBuffers("uvRect", &uvRec);
+				s->apply(core);
+				psos.bind(core, "Text");
+				s->updateTexturePS(core, "tex", meshStart);
+				mesh.draw(core);
+			}
+			if (x + sw + 20 > win.width) {
+				x = StartX;
+				y += sh;
+			}
+			x += sw;
+		}
+	}
+
+	STATIC_VERTEX addVertex(Vec3 p, Vec3 n, float tu, float tv) {
+		STATIC_VERTEX v;
+		v.pos = p;
+		v.normal = n;
+		v.tangent = Vec4(0, 0, 0, 1.0f); // For now
+		v.tu = tu;
+		v.tv = tv;
+		return v;
 	}
 };
 

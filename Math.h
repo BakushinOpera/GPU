@@ -61,6 +61,12 @@ public:
 		v[2] -= a.v[2];
 		return *this;
 	}
+	Vec3 operator-=(const float& a) {
+		v[0] -= a;
+		v[1] -= a;
+		v[2] -= a;
+		return *this;
+	}
 	Vec3 operator/(float f) const {
 		return Vec3(v[0] / f, v[1] / f, v[2] / f);
 	}

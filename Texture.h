@@ -37,9 +37,19 @@ public:
 		D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
 		core->device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, NULL, NULL, &size);
 
-		unsigned int alignedWidth = ((width * channels) + 255) & ~255;
-		core->uploadResource(tex, data, alignedWidth * height,
-			D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
+		//unsigned int alignedWidth = ((width * channels) + 255) & ~255;
+		//core->uploadResource(tex, data, alignedWidth * height,
+		//	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
+
+		std::vector<unsigned char> uploadData(size, 0);
+		unsigned int bytesPerPixel = 4;
+		unsigned int rowBytesToCopy = width * bytesPerPixel;
+		for (unsigned int i = 0;i < height;i++) {
+			void* destPtr = uploadData.data() + i * footprint.Footprint.RowPitch;
+			const void* srcPtr = reinterpret_cast<const unsigned char*>(data) + i * rowBytesToCopy;
+			memcpy(destPtr, srcPtr, rowBytesToCopy);
+		}
+		core->uploadResource(tex, uploadData.data(), size, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
 
 		D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
 
@@ -55,7 +65,8 @@ public:
 	void read(Core* core, std::string filename) {
 		unsigned char* texels = stbi_load(filename.c_str(), &width, &height, &channels, 4);
 		if (!texels) {
-			stbi_failure_reason();
+			MessageBoxA(NULL, stbi_failure_reason(), "failed to load file", 0);
+			exit(0);
 		}
 		init(core, width, height, 4, texels);
 		stbi_image_free(texels);
