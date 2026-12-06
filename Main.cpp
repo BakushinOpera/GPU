@@ -217,11 +217,11 @@ public:
 			isPlaying = true;
 		}
 	}
-	void drawCurrentLine(Window& win, Core* core, PSOManager& psos, Shaders* s, Text* t, TextureManager* tm) {
+	void drawCurrentLine(Window& win, Text* t) {
 		if (isPlaying) {
 			auto& line = currentLines[currentLineIndex];
-			t->draw(win, core, psos, s, line.speaker, 0, 500, tm);
-			t->draw(win, core, psos, s, line.text, 0, 550, tm);
+			t->add(win, line.speaker, 0, 500);
+			t->add(win, line.text, 0, 550);
 		}
 	}
 	void nextLine() {
@@ -246,7 +246,6 @@ public:
 					if (mm->staticModels[i].ob.name == action.param) {
 						mm->staticModels[i].ob.visible = true;
 					}
-					else continue;
 				}
 			}
 		}
@@ -298,7 +297,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	Shaders& sText = shadersManager.get("Text");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
-	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getStaticLayout());
+	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getTextLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 
 	Table table = read("scene.txt");
@@ -393,7 +392,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		}
 
 		// draw dialogues
-		dia.drawCurrentLine(win, &core, psos, &sText, &text, &tm);
+		dia.drawCurrentLine(win, &text);
+		text.draw(&core, psos, &sText);
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
 		// ExecuteCommandLists submits everything, and GPU starts work

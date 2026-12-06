@@ -1,10 +1,8 @@
-cbuffer TextCBuffer{
-	float4 screenRect;
-	float4 uvRect;
-}
 struct VS_INPUT{
 	float2 Pos: POSITION;
 	float2 UV: TEXCOORD;
+	float4 screenRect: SCREENRECT;
+	float4 uvRect: UVRECT;
 };
 struct PS_INPUT{ 
 	float4 Pos: SV_POSITION;
@@ -14,11 +12,11 @@ PS_INPUT VS(VS_INPUT input){
 	PS_INPUT output;
 	
 	// calculate NDC coordinates
-	float ndcX = input.Pos.x * screenRect.z + screenRect.x;
-	float ndcY = screenRect.y - input.Pos.y * screenRect.w;
+	float ndcX = input.Pos.x * input.screenRect.z + input.screenRect.x;
+	float ndcY = input.screenRect.y - input.Pos.y * input.screenRect.w;
 
 	output.Pos = float4(ndcX, ndcY, 0.0f, 1.0f);
-	output.UV = input.UV * uvRect.zw + uvRect.xy;
+	output.UV = input.UV * input.uvRect.zw + input.uvRect.xy;
 	
 	return output;
 }

@@ -39,6 +39,27 @@ public:
 		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutStatic, 4 };
 		return desc;
 	}
+	static const D3D12_INPUT_LAYOUT_DESC& getTextLayout() {
+		static const D3D12_INPUT_ELEMENT_DESC inputLayoutText[] = {
+			// slot 0
+			{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
+			D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+
+			// slot 1
+			{ "SCREENRECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1 },
+			{ "UVRECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1 }
+		};
+		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutText, 6 };
+		return desc;
+	}
 };
 
 class Mesh {
@@ -90,8 +111,7 @@ public:
 		vbView.StrideInBytes = vertexSizeInBytes; //sizeof(PRIM_VERTEX)
 		vbView.SizeInBytes = numVertices * vertexSizeInBytes; // total size of the buffer
 
-		HRESULT hr;
-		hr = core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &ibDesc,
+		core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &ibDesc,
 			D3D12_RESOURCE_STATE_COMMON, NULL, IID_PPV_ARGS(&indexBuffer));
 
 		core->uploadResource(indexBuffer, indices, numIndices * sizeof(unsigned int),
@@ -112,6 +132,13 @@ public:
 		core->getCommandList()->IASetVertexBuffers(0, 1, &vbView);
 		core->getCommandList()->IASetIndexBuffer(&ibView);
 		core->getCommandList()->DrawIndexedInstanced(numMeshIndices, 1, 0, 0, 0);
+	}
+	void drawInstanced(Core* core, const D3D12_VERTEX_BUFFER_VIEW& instanceView, unsigned int instanceCount) {
+		D3D12_VERTEX_BUFFER_VIEW views[2] = { vbView, instanceView };
+		core->getCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		core->getCommandList()->IASetVertexBuffers(0, 2, views);
+		core->getCommandList()->IASetIndexBuffer(&ibView);
+		core->getCommandList()->DrawIndexedInstanced(numMeshIndices, instanceCount, 0, 0, 0);
 	}
 };
 class StaticMesh {
@@ -182,6 +209,48 @@ public:
 			s->updateTexturePS(core, "tex", meshStart[i]);
 			meshes[i]->draw(core);
 		}
+	}
+};
+
+class InstanceBuffer {
+public:
+	ID3D12Resource* instantBuffers[2];
+	unsigned char* buffer[2];
+	unsigned int bytesPerIns;
+	unsigned int maxInstances;
+
+	void init(Core* core, unsigned int _bytesPerIns, unsigned int _maxInstances) {
+		bytesPerIns = _bytesPerIns;
+		maxInstances = _maxInstances;
+
+		D3D12_HEAP_PROPERTIES heapprops = {};
+		heapprops.Type = D3D12_HEAP_TYPE_UPLOAD;
+		heapprops.CreationNodeMask = 1;
+		heapprops.VisibleNodeMask = 1;
+
+		D3D12_RESOURCE_DESC desc = {};
+		desc.Width = bytesPerIns * maxInstances;
+		desc.Height = 1;
+		desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		desc.DepthOrArraySize = 1;
+		desc.MipLevels = 1;
+		desc.SampleDesc.Count = 1;
+		desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+		for (int i = 0;i < 2;i++) {
+			core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &desc,
+				D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&instantBuffers[i]));
+			instantBuffers[i]->Map(0, NULL, (void**)&buffer[i]);
+		}
+	}
+	D3D12_VERTEX_BUFFER_VIEW update(Core* core, const void* data, unsigned int count) {
+		int index = core->frameIndex();
+		memcpy(buffer[index], data, count * bytesPerIns);
+		D3D12_VERTEX_BUFFER_VIEW view;
+		view.BufferLocation = instantBuffers[index]->GetGPUVirtualAddress();
+		view.StrideInBytes = bytesPerIns;
+		view.SizeInBytes = count * bytesPerIns;
+		return view;
 	}
 };
 
@@ -291,11 +360,21 @@ public:
 	}
 };
 
+struct TextInstance {
+	Vec4 screenRect;
+	Vec4 uvRect;
+};
 class Text {
 public:
 	std::string path;
 	Mesh mesh;
 	int meshStart;
+	InstanceBuffer instances;
+	std::vector<TextInstance> pending; //characters collected in this frame
+
+	int first = 32, cols = 15, rows = 8;
+	float sw, sh, StartX;
+
 	void load(Core* core, TextureManager* tm, Table& table) {
 		path = std::get<std::string>(table["Font"][0]);
 		tm->load(core, path);
@@ -324,34 +403,39 @@ public:
 		meshStart = core->srvHeap.used - 1;
 
 		mesh.init(core, vertices, indices);
+
+		sw = (float)tm->get(path)->width / cols;
+		sh = (float)tm->get(path)->height / rows;
+		instances.init(core, sizeof(TextInstance), 1024);
 	}
-	void draw(Window& win, Core* core, PSOManager& psos, Shaders* s, std::string str, float x, float y, TextureManager* tm) {
-		Vec4 scrRec, uvRec;
-		int first = 32, cols = 15, rows = 8;
-		float sw = (float)tm->get(path)->width / cols;
-		float sh = (float)tm->get(path)->height / rows;
-		float StartX = x;
+	void add(Window& win, const std::string& str, float x, float y) {
+		StartX = x;
 		for (char c : str) {
 			int idx = c - first;
 			if (idx >= 0 && idx < cols * rows) {
 				int col = idx % cols, row = idx / cols;
-				uvRec = Vec4((float)col / cols, (float)row / rows, (float)1 / cols, (float)1 / rows);
+				TextInstance inst;
+				inst.uvRect = Vec4((float)col / cols, (float)row / rows, (float)1 / cols, (float)1 / rows);
 				float ndcX = x / win.width * 2 - 1;
 				float ndcY = 1 - y / win.height * 2;
-				scrRec = Vec4(ndcX, ndcY, (float)sw / win.width * 2, (float)sh / win.height * 2);
-				s->updateConstantBuffers("screenRect", &scrRec);
-				s->updateConstantBuffers("uvRect", &uvRec);
-				s->apply(core);
-				psos.bind(core, "Text");
-				s->updateTexturePS(core, "tex", meshStart);
-				mesh.draw(core);
+				inst.screenRect = Vec4(ndcX, ndcY, (float)sw / win.width * 2, (float)sh / win.height * 2);
+				pending.push_back(inst);
 			}
 			if (x + sw + 20 > win.width) {
 				x = StartX;
 				y += sh;
 			}
-			x += sw;
+			else x += sw;
 		}
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s) {
+		if (pending.empty()) return;
+		unsigned int count = (unsigned int)std::min<size_t>(pending.size(), instances.maxInstances);
+		D3D12_VERTEX_BUFFER_VIEW view = instances.update(core, pending.data(), count);
+		psos.bind(core, "Text");
+		s->updateTexturePS(core, "tex", meshStart);
+		mesh.drawInstanced(core, view, count);
+		pending.clear();
 	}
 
 	STATIC_VERTEX addVertex(Vec3 p, Vec3 n, float tu, float tv) {
