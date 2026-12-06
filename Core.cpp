@@ -357,6 +357,7 @@ void PSOManager::createPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob*
 	desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
 	desc.SampleDesc.Count = 1;
 
+	ID3D12PipelineState* pso;
 	core->device->CreateGraphicsPipelineState(&desc, IID_PPV_ARGS(&pso));
 	psos.insert({ name, pso });
 }
@@ -364,6 +365,13 @@ void PSOManager::createDebugBox(Core* core, std::string name, ID3DBlob* vs, ID3D
 	if (psos.find(name) != psos.end()) return;
 
 	// configure GPU pipeline with shaders, layout and Root Signature
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC desc = {};
+	desc.InputLayout = layout;
+	desc.pRootSignature = core->rootSignature;
+	desc.VS = { vs->GetBufferPointer(), vs->GetBufferSize() };
+	desc.PS = { ps->GetBufferPointer(), ps->GetBufferSize() };
+
+	// responsible for configuring the rasterizer
 	D3D12_RASTERIZER_DESC rasterDesc = {};
 	rasterDesc.FillMode = D3D12_FILL_MODE_WIREFRAME;
 	rasterDesc.CullMode = D3D12_CULL_MODE_NONE;
