@@ -1,14 +1,18 @@
 cbuffer staticMeshBuffer{
-	float4x4 W;
 	float4x4 VP;
 	float time;
-	float wave;
 }
 struct VS_INPUT{
 	float4 Pos: POSITION;
 	float3 Normal: NORMAL;
 	float4 Tangent: TANGENT;
 	float2 TexCoords: TEXCOORD;
+
+	float4 World01: WORLD0;
+	float4 World02: WORLD1;
+	float4 World03: WORLD2;
+	float4 World04: WORLD3;
+	float  Wave: WAVE;
 };
 struct PS_INPUT{ 
 	float4 Pos: SV_POSITION;
@@ -18,14 +22,18 @@ struct PS_INPUT{
 };
 PS_INPUT VS(VS_INPUT input){
 	PS_INPUT output;
+
+	float4x4 W = float4x4(input.World01, input.World02, input.World03, input.World04);
+	W = transpose(W);
+
 	output.Pos = mul(input.Pos, W);
 
 	// this effect is suitable for horror game:)
-	//float offsetY = sin(input.Pos.x + time) * wave;
+	//float offsetY = sin(input.Pos.x + time) * input.Wave;
 	//output.Pos.y += offsetY;
 
 	float offsetH = max(output.Pos.y, 0);
-	float offsetZ = sin(output.Pos.x + time) * wave * offsetH;
+	float offsetZ = sin(output.Pos.x + time) * input.Wave * offsetH;
 	output.Pos.z += offsetZ;
 
 	output.Pos = mul(output.Pos, VP);

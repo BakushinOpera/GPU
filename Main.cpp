@@ -290,8 +290,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	PSOManager psos;
 	ShadersManager shadersManager;
 	shadersManager.load(&core, "VertexShader", "PixelShader", "StaticModel");
-	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	shadersManager.load(&core, "DialogueVertexShader", "DialoguePixelShader", "Text");
+	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	Shaders& s = shadersManager.get("StaticModel");
 	Shaders& sDebug = shadersManager.get("Debug");
 	Shaders& sText = shadersManager.get("Text");
@@ -327,9 +327,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	ClientToScreen(win.hwnd, &pt);
 	ShowCursor(false);
 
-	Matrix planeWorld, p, w;
+	Matrix planeWorld, p;
 	planeWorld = planeWorld.identity();
-	w = w.scaling(Vec3(0.01f, 0.01f, 0.01f));
 	p = p.Perspective_Proj(100, 0.1, 45.0f, 1024.0f / 768.0f);
 
 	DebugDraw debugDraw(&core);
@@ -374,6 +373,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 				tri.isTrigger = true;
 				EventTrigger::ExextueTrigger(tri, &dia, &models);
 			}
+			debugDraw.add(tri.worldBox);
 		}
 		bool mouseState = win.mouseButtons[0];
 		if (mouseState && !mousePressedLastFrame) {
@@ -388,9 +388,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		// draw collision boxes
 		for (auto& it : models.staticModels) {
-			debugDraw.draw(&core, psos, &sDebug, &vp, it.ob.worldBox);
+			debugDraw.add(it.ob.worldBox);
 		}
-
+		debugDraw.draw(&core, psos, &sDebug, &vp);
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
 		text.draw(&core, psos, &sText);

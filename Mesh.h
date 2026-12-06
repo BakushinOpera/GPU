@@ -22,9 +22,47 @@ struct Light {
 	}
 };
 
+struct object {
+	std::string name;
+	std::string meshPath;
+	Vec3 pos;
+	float scale;
+	bool autoCollide, visible = true;
+	Vec3 sizeWHL;
+	float wave = 0;
+	Box worldBox;
+};
+struct triggerAction {
+	std::string type;
+	std::string param;
+};
+struct trigger {
+	std::string name;
+	Box worldBox;
+	bool isTrigger = false;
+	std::vector<triggerAction> actions;
+};
+
+using Variance = std::variant<std::string, object, trigger>;
+using Table = std::map<std::string, std::vector<Variance>>;
+
 // update layout for shader
 class VertexLayoutCache {
 public:
+	static const D3D12_INPUT_LAYOUT_DESC& getLayout() {
+		static const D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
+			{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
+			D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		};
+		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayout, 4 };
+		return desc;
+	}
 	static const D3D12_INPUT_LAYOUT_DESC& getStaticLayout() {
 		static const D3D12_INPUT_ELEMENT_DESC inputLayoutStatic[] = {
 			{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
@@ -35,8 +73,19 @@ public:
 			D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
 			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+
+			{ "WORLD",0,DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+			{ "WORLD",1,DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+			{ "WORLD",2,DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 32,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+			{ "WORLD",3,DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 48,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
+			{ "WAVE",0,DXGI_FORMAT_R32_FLOAT, 1, 64,
+			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1 },
 		};
-		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutStatic, 4 };
+		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutStatic, 9 };
 		return desc;
 	}
 	static const D3D12_INPUT_LAYOUT_DESC& getTextLayout() {
@@ -51,7 +100,7 @@ public:
 			{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
 			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
 
-			// slot 1
+			// slot 1, different per instance
 			{ "SCREENRECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0,
 			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1 },
 			{ "UVRECT",0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 16,
@@ -62,6 +111,56 @@ public:
 	}
 };
 
+class InstanceBuffer {
+public:
+	ID3D12Resource* instantBuffers[2];
+	unsigned char* buffer[2];
+	unsigned int bytesPerIns;
+	unsigned int maxInstances;
+
+	void init(Core* core, unsigned int _bytesPerIns, unsigned int _maxInstances) {
+		bytesPerIns = _bytesPerIns;
+		maxInstances = _maxInstances;
+
+		D3D12_HEAP_PROPERTIES heapprops = {};
+		heapprops.Type = D3D12_HEAP_TYPE_UPLOAD;
+		heapprops.CreationNodeMask = 1;
+		heapprops.VisibleNodeMask = 1;
+
+		D3D12_RESOURCE_DESC desc = {};
+		desc.Width = bytesPerIns * maxInstances;
+		desc.Height = 1;
+		desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+		desc.DepthOrArraySize = 1;
+		desc.MipLevels = 1;
+		desc.SampleDesc.Count = 1;
+		desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+		for (int i = 0;i < 2;i++) {
+			core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &desc,
+				D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&instantBuffers[i]));
+			instantBuffers[i]->Map(0, NULL, (void**)&buffer[i]);
+		}
+	}
+	D3D12_VERTEX_BUFFER_VIEW update(Core* core, const void* data, unsigned int count) {
+		int index = core->frameIndex();
+		memcpy(buffer[index], data, count * bytesPerIns);
+		D3D12_VERTEX_BUFFER_VIEW view;
+		view.BufferLocation = instantBuffers[index]->GetGPUVirtualAddress();
+		view.StrideInBytes = bytesPerIns;
+		view.SizeInBytes = count * bytesPerIns;
+		return view;
+	}
+};
+
+struct ModelInstance {
+	Matrix w;
+	float wave;
+};
+struct TextInstance {
+	Vec4 screenRect;
+	Vec4 uvRect;
+};
 class Mesh {
 public:
 	ID3D12Resource* vertexBuffer;
@@ -147,6 +246,10 @@ public:
 	std::vector<int> meshStart;
 	Box localBox;
 
+	// instancing
+	InstanceBuffer instances;
+	std::vector<ModelInstance> pending;
+
 	// load meshes into vector
 	void load(Core* core, std::string filename, TextureManager* tm) {
 		GEMLoader::GEMModelLoader loader;
@@ -195,104 +298,36 @@ public:
 		}
 		localBox.min = vmin;
 		localBox.max = vmax;
+
+		instances.init(core, sizeof(ModelInstance), 64);
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* w, void* vp, TextureManager* tm, Light* light, float wave, float* time) {
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
+		if (pending.empty()) return;
 		s->updateConstantBuffers("lightDir", &light->lightDir);
 		s->updateConstantBuffers("lightColour", &light->lightColour);
-		s->updateConstantBuffers("wave", &wave);
 		s->updateConstantBuffers("time", time);
-		s->updateConstantBuffers("W", w);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);
 		psos.bind(core, "StaticModel");
+		unsigned int count = (unsigned int)std::min<size_t>(pending.size(), instances.maxInstances);
+		D3D12_VERTEX_BUFFER_VIEW view = instances.update(core, pending.data(), count);
 		for (int i = 0;i < meshes.size();i++) {
 			s->updateTexturePS(core, "tex", meshStart[i]);
-			meshes[i]->draw(core);
+			meshes[i]->drawInstanced(core, view, count);
 		}
+		pending.clear();
 	}
 };
 
-class InstanceBuffer {
-public:
-	ID3D12Resource* instantBuffers[2];
-	unsigned char* buffer[2];
-	unsigned int bytesPerIns;
-	unsigned int maxInstances;
-
-	void init(Core* core, unsigned int _bytesPerIns, unsigned int _maxInstances) {
-		bytesPerIns = _bytesPerIns;
-		maxInstances = _maxInstances;
-
-		D3D12_HEAP_PROPERTIES heapprops = {};
-		heapprops.Type = D3D12_HEAP_TYPE_UPLOAD;
-		heapprops.CreationNodeMask = 1;
-		heapprops.VisibleNodeMask = 1;
-
-		D3D12_RESOURCE_DESC desc = {};
-		desc.Width = bytesPerIns * maxInstances;
-		desc.Height = 1;
-		desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-		desc.DepthOrArraySize = 1;
-		desc.MipLevels = 1;
-		desc.SampleDesc.Count = 1;
-		desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-
-		for (int i = 0;i < 2;i++) {
-			core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &desc,
-				D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&instantBuffers[i]));
-			instantBuffers[i]->Map(0, NULL, (void**)&buffer[i]);
-		}
-	}
-	D3D12_VERTEX_BUFFER_VIEW update(Core* core, const void* data, unsigned int count) {
-		int index = core->frameIndex();
-		memcpy(buffer[index], data, count * bytesPerIns);
-		D3D12_VERTEX_BUFFER_VIEW view;
-		view.BufferLocation = instantBuffers[index]->GetGPUVirtualAddress();
-		view.StrideInBytes = bytesPerIns;
-		view.SizeInBytes = count * bytesPerIns;
-		return view;
-	}
-};
-
-struct object {
-	std::string name;
-	std::string meshPath;
-	Vec3 pos;
-	float scale;
-	bool autoCollide, visible = true;
-	Vec3 sizeWHL;
-	float wave = 0;
-	Box worldBox;
-};
-struct triggerAction {
-	std::string type;
-	std::string param;
-};
-struct trigger {
-	std::string name;
-	Box worldBox;
-	bool isTrigger = false;
-	std::vector<triggerAction> actions;
-};
-
-using Variance = std::variant<std::string, object, trigger>;
-using Table = std::map<std::string, std::vector<Variance>>;
-class StaticModel {
-public:
+struct StaticModel {
 	StaticMesh* mesh;
 	object ob;
-	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm, Light* light, float* time) {
-		mesh->draw(core, psos, s, &w, vp, tm, light, ob.wave, time);
-	}
 };
-class AnimatedModel {
-public:
+struct AnimatedModel {
 	object ob;
 	//...animation things todo
-	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix& w, void* vp, TextureManager* tm) {
-		//ob->mesh->draw(core, psos, s, &w, vp, tm);
-	}
 };
+
 class ModelManager {
 public:
 	std::map<std::string, StaticMesh> meshes;
@@ -337,15 +372,20 @@ public:
 		//	load(core, tm, ob.meshPath, sm);
 		//}
 	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
+	void add(){
 		for (int i = 0;i < staticModels.size();i++) {
-			// hidden model
 			if (!staticModels[i].ob.visible) continue;
-
+			
 			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
 			Matrix t = t.Translation(staticModels[i].ob.pos);
 			w = t.mul(w);
-			staticModels[i].draw(core, psos, s, w, vp, tm, light, time);
+			staticModels[i].mesh->pending.push_back({ w, staticModels[i].ob.wave });
+		}
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
+		add();
+		for (auto& v : meshes) {
+			v.second.draw(core, psos, s, vp, tm, light, time);
 		}
 	}
 	bool collides(const Box& b) {
@@ -360,10 +400,6 @@ public:
 	}
 };
 
-struct TextInstance {
-	Vec4 screenRect;
-	Vec4 uvRect;
-};
 class Text {
 public:
 	std::string path;
