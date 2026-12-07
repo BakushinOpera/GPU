@@ -13,7 +13,7 @@ public:
 		cube.init(core); 
 		instances.init(core, sizeof(ModelInstance), 128);
 	};
-	void add(Box& box) {
+	void add(const Box& box) {
 		Vec3 center = (box.min + box.max) / 2;
 		Vec3 half = (box.max - box.min) / 2;
 		Matrix w = w.identity().scaling(half);

@@ -178,14 +178,14 @@ public:
 		);
 	}
 	
-	Matrix scaling(Vec3 v) {
+	static Matrix scaling(Vec3 v) {
 		Matrix r = identity();
 		r.a[0][0] = v.x;
 		r.a[1][1] = v.y;
 		r.a[2][2] = v.z;
 		return r;
 	}
-	Matrix scaling(float v) {
+	static Matrix scaling(float v) {
 		Matrix r = identity();
 		r.a[0][0] = v;
 		r.a[1][1] = v;
@@ -221,7 +221,7 @@ public:
 		r.a[2][3] = tz;
 		return r;
 	}
-	static Matrix Translation(Vec3& v) {
+	static Matrix Translation(const Vec3& v) {
 		Matrix r = identity();
 		r.a[0][3] = v.x;
 		r.a[1][3] = v.y;
@@ -398,6 +398,15 @@ public:
 		float ck = d * q2.c + a * q2.b - b * q2.a + c * q2.d;
 		return Quaternion(dd, ai, bj, ck);
 	}
+	Quaternion operator*(float t) const {
+		return Quaternion(d * t, a * t, b * t, c * t);
+	}
+	Quaternion operator+(const Quaternion& q2) const {
+		return Quaternion(d + q2.d, a + q2.a, b + q2.b, c + q2.c);
+	}
+	Quaternion operator-() const {
+		return Quaternion(-d, -a, -b, -c);
+	}
 	// get |q|
 	float Magnitude() const {
 		return std::sqrt(a * a + b * b + c * c + d * d);
@@ -426,7 +435,7 @@ public:
 		return Vec3(vp_.a, vp_.b, vp_.c);
 	}
 	//Slerp
-	float Dot(Quaternion& q2) const {
+	float Dot(const Quaternion& q2) const {
 		return d * q2.d + a * q2.a + b * q2.b + c * q2.c;
 	}
 	float Find_angle(Quaternion& q2) const {
@@ -438,17 +447,20 @@ public:
 		return std::acosf(product);
 	}
 	// get q(interpolated)
-	Quaternion Slerp(Quaternion q2, float t) {
-		float th = Find_angle(q2);
-		float s1 = std::sin(th * (1 - t));
-		float s2 = std::sin(th);
-		float s3 = std::sin(th*t);
-		return Quaternion(
-			d * (s1 / s2) + q2.d * (s3 / s2),
-			a * (s1 / s2) + q2.a * (s3 / s2),
-			b * (s1 / s2) + q2.b * (s3 / s2),
-			c * (s1 / s2) + q2.c * (s3 / s2)
-		);
+	static Quaternion Slerp(const Quaternion& q1, Quaternion q2, float t) {
+		float costh = q1.Dot(q2);
+		if (costh < 0) {
+			q2 = -q2;
+			costh = -costh;
+		}
+		if (costh > 0.9995) {
+			return Normalize(q1 * (1.0f - t) + q2 * t);
+		}
+		float th = acosf(costh);
+		float sinth = sinf(th);
+		float w1 = sinf(th * (1 - t)) / sinth;
+		float w2 = std::sin(th * t) / sinth;
+		return q1 * w1 + q2 * w2;
 	}
 
 	Matrix toMatrix() const {

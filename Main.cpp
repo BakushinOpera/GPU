@@ -2,10 +2,8 @@
 #include <windows.h>
 #include "Window.h"
 #include "Core.h"
-#include "Math.h"
 #include <time.h>
 #include <cmath>
-#include "Mesh.h"
 #include "Camera.h"
 #include "Shader.h"
 #include <fstream>
@@ -13,6 +11,7 @@
 #include <string>
 #include "Debug.h"
 #include <algorithm>
+#include "Models.h"
 
 struct PRIM_VERTEX {
 	Vec3 position;
@@ -123,6 +122,26 @@ Table read(std::string filename) {
 			bool hidden = 0;
 			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> hidden >> collide;
 			if (ss.fail()) continue;
+			
+			std::string token;
+			while (ss >> token) {
+				size_t eq = token.find('=');
+				if (eq == std::string::npos) continue;
+				std::string key = token.substr(0, eq);
+				std::string val = token.substr(eq + 1);
+				if (key == "ctrl") ob.ctrl = val;
+				else if (key == "dia") ob.diaID = val;
+				else if (key == "path") {
+					// bezier curve 4 points
+					// the first point is position
+					ob.path.push_back(ob.pos);
+					std::replace(val.begin(), val.end(), ',', ' ');
+					std::istringstream ps(val);
+					// the remaining 3 points
+					Vec3 p;
+					while (ps >> p.x >> p.y >> p.z) ob.path.push_back(p);
+				}
+			}
 
 			if (hidden) ob.visible = false;
 
@@ -141,7 +160,6 @@ Table read(std::string filename) {
 				table["StaticModels"].push_back(ob);
 			}
 			else if (type2 == "animated") {
-				//...todo...I think
 				table["AnimatedModels"].push_back(ob);
 			}
 			else continue;
@@ -178,62 +196,102 @@ Table read(std::string filename) {
 	return table;
 }
 
-struct dialogue {
-	std::string speaker;
-	std::string text;
-};
-class Dialogue {
+class AnimationController {
 public:
-	std::unordered_map<std::string, std::vector<dialogue>> diaDatabase;
-	std::vector<dialogue> currentLines;
-	size_t currentLineIndex = 0;
-	bool isPlaying = false;
+	AnimatedModel* model;
+	enum State { Idle, Turn, Talk, Move, Wait };
+	int currentState = Idle;
+	std::string diaID;
+	float walkSpeed = 3, turnSpeed=2, curve_u=0, stopDist=9, resumeDist=7, talkDist=4;
+	Vec3 bz01, bz02, bz03, bz04;
+	bool done = 0;
 
-	Dialogue() {};
-	void readDialogues(std::string filename) {
-		std::ifstream file(filename);
-		std::string line, current;
-		while (std::getline(file, line)) {
-			if (line.empty()) continue;
-			if (line.front() == '[' && line.back() == ']') {
-				current = line.substr(1, line.length() - 2);
-				diaDatabase[current] = std::vector<dialogue>();
+	std::string idleAnim = "Idle", talkAnim = "idle2", walkAnim = "walk";
+
+	void update(Vec3 camPos, Dialogue& dia, float dt) {
+		if (!model->ob.visible) return;
+		updateState(camPos, dia, dt);
+	}
+	void switchState(State n, std::string anim, bool loop) {
+		currentState = n;
+		model->inst.play(anim, loop);
+	}
+	void updateState(Vec3 camPos, Dialogue& dia, float dt) {
+		switch (currentState) {
+		case Idle:
+			if (inRange(camPos, talkDist)) switchState(Turn, idleAnim, 1);
+			break;
+		case Turn:
+			if (turnTowards(camPos, dt)) {
+				dia.showDialogue(model->ob.diaID);
+				switchState(Talk, talkAnim, 1);
 			}
-			else {
-				size_t pos = line.find('>');
-				if (pos != std::string::npos) {
-					std::string speaker = line.substr(0, pos);
-					std::string text = line.substr(pos + 1);
-					diaDatabase[current].push_back({ speaker, text });
-				}
-			}
+			break;
+		case Talk:
+			if (!dia.isPlaying) switchState(Move, walkAnim, 1);
+			break;
+		case Move:
+			// arrive target position, play particle for camera
+			if (moveScripted(dt)) model->ob.visible = false;
+			else if (!inRange(camPos, stopDist)) switchState(Wait, idleAnim, 1);
+			break;
+		case Wait:
+			turnTowards(camPos, dt);
+			if (inRange(camPos, resumeDist)) switchState(Move, walkAnim, 1);
+			break;
 		}
 	}
-	void showDialogue(std::string& id) {
-		auto it = diaDatabase.find(id);
-		if (it != diaDatabase.end()) {
-			currentLines = it->second;
-			currentLineIndex = 0;
-			isPlaying = true;
-		}
+	bool moveScripted(float dt) {
+		auto& P = model->ob.path;
+
+		float metersPerU = bezierTangent(P, curve_u).GetLength();
+
+		if (metersPerU > 1e-4f) curve_u += walkSpeed * dt / metersPerU;
+		else curve_u += 0.01f;
+		if (curve_u > 1.0f) curve_u = 1.0f;
+
+		model->ob.pos = bezier(P, curve_u);
+
+		Vec3 dir = bezierTangent(P, curve_u);
+		if (dir.x * dir.x + dir.z * dir.z > 1e-6f) turnTowards(model->ob.pos + dir, dt);
+
+		model->ob.worldBox = Box::buildWorldBox(model->ob.pos, model->ob.sizeWHL);
+
+		return curve_u >= 1.0f;
 	}
-	void drawCurrentLine(Window& win, Text* t) {
-		if (isPlaying) {
-			auto& line = currentLines[currentLineIndex];
-			t->add(win, line.speaker, 0, 500);
-			t->add(win, line.text, 0, 550);
+	bool turnTowards(Vec3 pos, float dt) {
+		Vec3 dPos = pos - model->ob.pos;
+		float target_yaw = atan2(dPos.x, dPos.z);
+		float dy = target_yaw - model->ob.yaw;
+		while (dy > M_PI) dy -= 2.0f * M_PI;
+		while (dy < -M_PI) dy += 2.0f * M_PI;
+		if (std::abs(dy) <= turnSpeed * dt) {
+			model->ob.yaw = target_yaw;
+			return true;
 		}
+		if (dy > 0)model->ob.yaw += turnSpeed * dt;
+		else model->ob.yaw -= turnSpeed * dt;
+		return false;
 	}
-	void nextLine() {
-		if (!isPlaying) return;
-		currentLineIndex++;
-		if (currentLineIndex >= currentLines.size()) {
-			isPlaying = false;
-			currentLines.clear();
-			currentLineIndex = 0;
-		}
+	bool inRange(Vec3 target, float r) {
+		Vec3 d = target - model->ob.pos;
+		float distSq = d.x * d.x + 0 + d.z * d.z;
+		return distSq <= r * r;
+	}
+	void showDialogue(std::string id, Dialogue& dia) {
+		dia.showDialogue(id);
+	}
+
+	static Vec3 bezier(const std::vector<Vec3>& P, float u) {
+		float v = 1 - u;
+		return P[0] * (v * v * v) + P[1] * (3 * v * v * u) + P[2] * (3 * v * u * u) + P[3] * (u * u * u);
+	}
+	static Vec3 bezierTangent(const std::vector<Vec3>& P, float u) {
+		float v = 1 - u;
+		return (P[1] - P[0]) * (3 * v * v) + (P[2] - P[1]) * (6 * v * u) + (P[3] - P[2]) * (3 * u * u);
 	}
 };
+
 class EventTrigger {
 public:
 	static void ExextueTrigger(trigger& t, Dialogue* dia, ModelManager* mm) {
@@ -245,6 +303,11 @@ public:
 				for (int i = 0;i < mm->staticModels.size();i++) {
 					if (mm->staticModels[i].ob.name == action.param) {
 						mm->staticModels[i].ob.visible = true;
+					}
+				}
+				for (int i = 0;i < mm->animatedModels.size();i++) {
+					if (mm->animatedModels[i].ob.name == action.param) {
+						mm->animatedModels[i].ob.visible = true;
 					}
 				}
 			}
@@ -290,13 +353,16 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	PSOManager psos;
 	ShadersManager shadersManager;
 	shadersManager.load(&core, "VertexShader", "PixelShader", "StaticModel");
+	shadersManager.load(&core, "AnimatedVertexShader", "PixelShader", "AnimatedModel");
 	shadersManager.load(&core, "DialogueVertexShader", "DialoguePixelShader", "Text");
 	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	Shaders& s = shadersManager.get("StaticModel");
+	Shaders& sAnima = shadersManager.get("AnimatedModel");
 	Shaders& sDebug = shadersManager.get("Debug");
 	Shaders& sText = shadersManager.get("Text");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
+	psos.createPSO(&core, "AnimatedModel", sAnima.vertexShader, sAnima.pixelShader, VertexLayoutCache::getAnimatedLayout());
 	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getTextLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 
@@ -305,6 +371,14 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	TextureManager tm;
 	ModelManager models;
 	models.build(&core, &tm, table);
+
+	std::vector<AnimationController> acontroller;
+	for (auto& model : models.animatedModels) {
+		if (model.ob.ctrl != "talker") continue;
+		AnimationController c;
+		c.model = &model;
+		acontroller.push_back(c);
+	}
 
 	// dialogues
 	Dialogue dia;
@@ -384,10 +458,28 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		// draw models
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
-		models.draw(&core, psos, &s, &vp, &tm, &light, &time);
+		// static model
+		models.draw(&core, psos, &s, &vp, &light, &time);
+
+		// animated model
+		for (auto& c : acontroller) c.update(cam.pos, dia, dt);
+		models.update(dt);
+		models.drawA(&core, psos, &sAnima, &vp, &light, &time);
+
+		for (auto& c : acontroller) {
+			auto& P = c.model->ob.path;
+			if (P.size() != 4) continue;
+			for (int i = 0; i <= 20; i++)
+				debugDraw.add(Box::buildWorldBox(AnimationController::bezier(P, i / 20.0f), Vec3(0.1f, 0.1f, 0.1f)));
+			for (auto& cp : P)
+				debugDraw.add(Box::buildWorldBox(cp, Vec3(0.3f, 0.3f, 0.3f)));
+		}
 
 		// draw collision boxes
 		for (auto& it : models.staticModels) {
+			debugDraw.add(it.ob.worldBox);
+		}
+		for (auto& it : models.animatedModels) {
 			debugDraw.add(it.ob.worldBox);
 		}
 		debugDraw.draw(&core, psos, &sDebug, &vp);

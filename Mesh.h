@@ -15,6 +15,15 @@ struct STATIC_VERTEX {
 	float tu;
 	float tv;
 };
+struct ANIMATED_VERTEX {
+	Vec3 pos;
+	Vec3 normal;
+	Vec4 tangent;
+	float tu;
+	float tv;
+	unsigned int bonesIDs[4];
+	float boneWeights[4];
+};
 struct Light {
 	Vec3 lightDir, lightColour;
 	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0.6, 0.6, 0.6)) {
@@ -31,6 +40,11 @@ struct object {
 	Vec3 sizeWHL;
 	float wave = 0;
 	Box worldBox;
+	
+	float yaw = 0;
+	std::string ctrl;
+	std::string diaID;
+	std::vector<Vec3> path;
 };
 struct triggerAction {
 	std::string type;
@@ -107,6 +121,25 @@ public:
 			D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,1 }
 		};
 		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutText, 6 };
+		return desc;
+	}
+	static const D3D12_INPUT_LAYOUT_DESC& getAnimatedLayout() {
+		static const D3D12_INPUT_ELEMENT_DESC inputLayoutAnimated[] = {
+		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "TANGENT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "BONEIDS", 0, DXGI_FORMAT_R32G32B32A32_UINT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		{ "BONEWEIGHTS", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+		D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
+		};
+
+		static const D3D12_INPUT_LAYOUT_DESC desc = { inputLayoutAnimated, 6 };
 		return desc;
 	}
 };
@@ -226,6 +259,10 @@ public:
 		init(core, &vertices[0], sizeof(STATIC_VERTEX), vertices.size(), &indices[0], indices.size());
 		inputLayoutDesc = VertexLayoutCache::getStaticLayout();
 	}
+	void init(Core* core, std::vector<ANIMATED_VERTEX> vertices, std::vector<unsigned int> indices) {
+		init(core, &vertices[0], sizeof(ANIMATED_VERTEX), vertices.size(), &indices[0], indices.size());
+		inputLayoutDesc = VertexLayoutCache::getAnimatedLayout();
+	}
 	void draw(Core* core) {
 		core->getCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		core->getCommandList()->IASetVertexBuffers(0, 1, &vbView);
@@ -238,165 +275,6 @@ public:
 		core->getCommandList()->IASetVertexBuffers(0, 2, views);
 		core->getCommandList()->IASetIndexBuffer(&ibView);
 		core->getCommandList()->DrawIndexedInstanced(numMeshIndices, instanceCount, 0, 0, 0);
-	}
-};
-class StaticMesh {
-public:
-	std::vector<Mesh*> meshes;
-	std::vector<int> meshStart;
-	Box localBox;
-
-	// instancing
-	InstanceBuffer instances;
-	std::vector<ModelInstance> pending;
-
-	// load meshes into vector
-	void load(Core* core, std::string filename, TextureManager* tm) {
-		GEMLoader::GEMModelLoader loader;
-		std::vector<GEMLoader::GEMMesh> gemmeshes;
-		loader.load(filename, gemmeshes);
-		Vec3 vmin = { FLT_MAX,FLT_MAX,FLT_MAX }, vmax = { -FLT_MAX,-FLT_MAX,-FLT_MAX };
-		for (int i = 0; i < gemmeshes.size(); i++) {
-			Mesh* mesh = new Mesh();
-			std::vector<STATIC_VERTEX> vertices;
-			for (int j = 0; j < gemmeshes[i].verticesStatic.size(); j++) {
-				STATIC_VERTEX v;
-				memcpy(&v, &gemmeshes[i].verticesStatic[j], sizeof(STATIC_VERTEX));
-				vertices.push_back(v);
-
-				vmin.x = std::min<float>(vmin.x, v.pos.x);
-				vmin.y = std::min<float>(vmin.y, v.pos.y);
-				vmin.z = std::min<float>(vmin.z, v.pos.z);
-				vmax.x = std::max<float>(vmax.x, v.pos.x);
-				vmax.y = std::max<float>(vmax.y, v.pos.y);
-				vmax.z = std::max<float>(vmax.z, v.pos.z);
-			}
-			//textureFilenames.push_back(gemmeshes[i].material.find("albedo").getValue());
-			tm->load(core, gemmeshes[i].material.find("albedo").getValue());
-			//textureFilenames.push_back(gemmeshes[i].material.find("nh").getValue());
-			tm->load(core, gemmeshes[i].material.find("nh").getValue(), DXGI_FORMAT_R8G8B8A8_UNORM);
-
-			D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
-			D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
-			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
-			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("albedo").getValue())->tex, &srvDesc, srvHandle);
-			meshStart.push_back(core->srvHeap.used - 1);
-
-			srvHandle = core->srvHeap.getNextCPUHandle();
-			srvDesc = {};
-			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
-			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("nh").getValue())->tex, &srvDesc, srvHandle);
-
-			mesh->init(core, vertices, gemmeshes[i].indices);
-			meshes.push_back(mesh);
-		}
-		localBox.min = vmin;
-		localBox.max = vmax;
-
-		instances.init(core, sizeof(ModelInstance), 64);
-	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
-		if (pending.empty()) return;
-		s->updateConstantBuffers("lightDir", &light->lightDir);
-		s->updateConstantBuffers("lightColour", &light->lightColour);
-		s->updateConstantBuffers("time", time);
-		s->updateConstantBuffers("VP", vp);
-		s->apply(core);
-		psos.bind(core, "StaticModel");
-		unsigned int count = (unsigned int)std::min<size_t>(pending.size(), instances.maxInstances);
-		D3D12_VERTEX_BUFFER_VIEW view = instances.update(core, pending.data(), count);
-		for (int i = 0;i < meshes.size();i++) {
-			s->updateTexturePS(core, "tex", meshStart[i]);
-			meshes[i]->drawInstanced(core, view, count);
-		}
-		pending.clear();
-	}
-};
-
-struct StaticModel {
-	StaticMesh* mesh;
-	object ob;
-};
-struct AnimatedModel {
-	object ob;
-	//...animation things todo
-};
-
-class ModelManager {
-public:
-	std::map<std::string, StaticMesh> meshes;
-	//std::map<std::string, AnimatedMesh> meshes;
-	std::vector<StaticModel> staticModels;
-	//std::vector<AnimatedModel> animatedModels;
-
-	void load(Core* core, TextureManager* tm, std::string meshName, StaticModel& sm) {
-		if (meshes.find(meshName) != meshes.end()) {
-			auto it = meshes.find(meshName);
-			sm.mesh = &it->second;
-		}
-		else {
-			StaticMesh m;
-			m.load(core, meshName, tm);
-			auto it = meshes.insert({ meshName, m });
-			sm.mesh = &it.first->second;
-		}
-		if (sm.ob.autoCollide == true) {
-			sm.ob.worldBox.min = sm.mesh->localBox.min * sm.ob.scale + sm.ob.pos;
-			sm.ob.worldBox.max = sm.mesh->localBox.max * sm.ob.scale + sm.ob.pos;
-		}
-		else {
-			// min = (x-w/2, y, z-l/2), max = (x+w/2, y+h, z+l/2)
-			sm.ob.worldBox.min = Box::buildWorldBox(sm.ob.pos, sm.ob.sizeWHL).min;
-			sm.ob.worldBox.max = Box::buildWorldBox(sm.ob.pos, sm.ob.sizeWHL).max;
-		}
-		
-		staticModels.push_back(sm);
-	}
-	void build(Core* core, TextureManager* tm, Table& table) {
-		for (auto& v: table["StaticModels"]) {
-			object& ob = std::get<object>(v);
-			StaticModel sm;
-			sm.ob = ob;
-			load(core, tm, ob.meshPath, sm);
-		}
-		//for (auto& v : table["AnimatedModels"]) {
-		//	object& ob = std::get<object>(v);
-		//	StaticModel sm;
-		//	sm.ob = ob;
-		//	load(core, tm, ob.meshPath, sm);
-		//}
-	}
-	void add(){
-		for (int i = 0;i < staticModels.size();i++) {
-			if (!staticModels[i].ob.visible) continue;
-			
-			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
-			Matrix t = t.Translation(staticModels[i].ob.pos);
-			w = t.mul(w);
-			staticModels[i].mesh->pending.push_back({ w, staticModels[i].ob.wave });
-		}
-	}
-	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, TextureManager* tm, Light* light, float* time) {
-		add();
-		for (auto& v : meshes) {
-			v.second.draw(core, psos, s, vp, tm, light, time);
-		}
-	}
-	bool collides(const Box& b) {
-		for (int i = 0;i < staticModels.size();i++) {
-			// a hidden model has no collision
-			if (!staticModels[i].ob.visible) continue;
-
-			if (Box::Overlap(b, staticModels[i].ob.worldBox))
-				return true;
-		}
-		return false;
 	}
 };
 
@@ -484,7 +362,62 @@ public:
 		return v;
 	}
 };
+struct dialogue {
+	std::string speaker;
+	std::string text;
+};
+class Dialogue {
+public:
+	std::unordered_map<std::string, std::vector<dialogue>> diaDatabase;
+	std::vector<dialogue> currentLines;
+	size_t currentLineIndex = 0;
+	bool isPlaying = false;
 
+	Dialogue() {};
+	void readDialogues(std::string filename) {
+		std::ifstream file(filename);
+		std::string line, current;
+		while (std::getline(file, line)) {
+			if (line.empty()) continue;
+			if (line.front() == '[' && line.back() == ']') {
+				current = line.substr(1, line.length() - 2);
+				diaDatabase[current] = std::vector<dialogue>();
+			}
+			else {
+				size_t pos = line.find('>');
+				if (pos != std::string::npos) {
+					std::string speaker = line.substr(0, pos);
+					std::string text = line.substr(pos + 1);
+					diaDatabase[current].push_back({ speaker, text });
+				}
+			}
+		}
+	}
+	void showDialogue(std::string& id) {
+		auto it = diaDatabase.find(id);
+		if (it != diaDatabase.end()) {
+			currentLines = it->second;
+			currentLineIndex = 0;
+			isPlaying = true;
+		}
+	}
+	void drawCurrentLine(Window& win, Text* t) {
+		if (isPlaying) {
+			auto& line = currentLines[currentLineIndex];
+			t->add(win, line.speaker, 0, 500);
+			t->add(win, line.text, 0, 550);
+		}
+	}
+	void nextLine() {
+		if (!isPlaying) return;
+		currentLineIndex++;
+		if (currentLineIndex >= currentLines.size()) {
+			isPlaying = false;
+			currentLines.clear();
+			currentLineIndex = 0;
+		}
+	}
+};
 class Plane {
 public:
 	Mesh mesh;

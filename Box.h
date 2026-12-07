@@ -19,7 +19,7 @@ public:
 		Vec3 max = Vec3(local.max.x + pos.x, local.max.y + pos.y, local.max.z + pos.z);
 		return Box{ min, max };
 	}
-	static Box buildWorldBox(Vec3& pos, Vec3& sizeWHL) {
+	static Box buildWorldBox(const Vec3& pos, const Vec3& sizeWHL) {
 		// min = (x-w/2, y, z-l/2), max = (x+w/2, y+h, z+l/2)
 		Vec3 min = Vec3(pos.x - sizeWHL.x / 2, pos.y, pos.z - sizeWHL.z / 2);
 		Vec3 max = Vec3(pos.x + sizeWHL.x / 2, pos.y + sizeWHL.y, pos.z + sizeWHL.z / 2);
