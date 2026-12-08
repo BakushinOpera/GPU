@@ -201,9 +201,7 @@ public:
 	AnimatedModel* model;
 	enum State { Idle, Turn, Talk, Move, Wait };
 	int currentState = Idle;
-	std::string diaID;
 	float walkSpeed = 3, turnSpeed=2, curve_u=0, stopDist=9, resumeDist=7, talkDist=4;
-	Vec3 bz01, bz02, bz03, bz04;
 	bool done = 0;
 
 	std::string idleAnim = "Idle", talkAnim = "idle2", walkAnim = "walk";
@@ -261,7 +259,7 @@ public:
 	}
 	bool turnTowards(Vec3 pos, float dt) {
 		Vec3 dPos = pos - model->ob.pos;
-		float target_yaw = atan2(dPos.x, dPos.z);
+		float target_yaw = atan2(dPos.x, dPos.z) + M_PI;
 		float dy = target_yaw - model->ob.yaw;
 		while (dy > M_PI) dy -= 2.0f * M_PI;
 		while (dy < -M_PI) dy += 2.0f * M_PI;
