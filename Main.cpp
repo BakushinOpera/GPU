@@ -139,7 +139,8 @@ Table read(std::string filename) {
 					std::istringstream ps(val);
 					// the remaining 3 points
 					Vec3 p;
-					while (ps >> p.x >> p.y >> p.z) ob.path.push_back(p);
+					p.y = 0;
+					while (ps >> p.x >> p.z) ob.path.push_back(p+ob.pos);
 				}
 			}
 
@@ -204,7 +205,7 @@ public:
 	float walkSpeed = 3, turnSpeed=2, curve_u=0, stopDist=9, resumeDist=7, talkDist=4;
 	bool done = 0;
 
-	std::string idleAnim = "Idle", talkAnim = "idle2", walkAnim = "walk";
+	std::string idleAnim = "Idle", talkAnim = "Idle", walkAnim = "Walk";
 
 	void update(Vec3 camPos, Dialogue& dia, float dt) {
 		if (!model->ob.visible) return;
@@ -259,7 +260,7 @@ public:
 	}
 	bool turnTowards(Vec3 pos, float dt) {
 		Vec3 dPos = pos - model->ob.pos;
-		float target_yaw = atan2(dPos.x, dPos.z) + M_PI;
+		float target_yaw = atan2(dPos.x, dPos.z);
 		float dy = target_yaw - model->ob.yaw;
 		while (dy > M_PI) dy -= 2.0f * M_PI;
 		while (dy < -M_PI) dy += 2.0f * M_PI;
@@ -287,6 +288,12 @@ public:
 	static Vec3 bezierTangent(const std::vector<Vec3>& P, float u) {
 		float v = 1 - u;
 		return (P[1] - P[0]) * (3 * v * v) + (P[2] - P[1]) * (6 * v * u) + (P[3] - P[2]) * (3 * u * u);
+	}
+	std::string debugText(Vec3 camPos) {
+		static const char* names[] = { "Idle", "Turn", "Talk", "Move", "Wait" };
+		Vec3 d = camPos - model->ob.pos;
+		float dist = sqrtf(d.x * d.x + d.z * d.z);
+		return std::string(names[currentState]) + " u=" + std::to_string(curve_u) + " dist=" + std::to_string(dist);
 	}
 };
 
@@ -483,6 +490,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		debugDraw.draw(&core, psos, &sDebug, &vp);
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
+		//debug 
+		for (auto& c : acontroller) text.add(win, c.debugText(cam.pos), 0, 20);
 		text.draw(&core, psos, &sText);
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
