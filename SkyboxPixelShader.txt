@@ -1,0 +1,18 @@
+#define PI 3.14159265359f
+
+Texture2D tex: register(t0);
+SamplerState samplerLinear: register(s0);
+
+struct PS_INPUT {
+	float4 Pos: SV_POSITION;
+	float3 Dir: TEXCOORD;
+};
+float4 PS(PS_INPUT input) : SV_Target0{
+	float3 d = normalize(input.Dir);
+	float u = 0.5 + atan2(d.z, d.x) / (2.0f*PI);
+	float v = 0.5 - asin(d.y) / PI;
+
+	float4 colour = tex.Sample(samplerLinear, float2(u,v));
+
+	return float4(colour.rgb, 1.0);
+}

@@ -1,5 +1,5 @@
 # type, path
-skybox Resources/Sky/...
+skybox Resources/dark_lane_8k.png
 # type, path
 font Resources/font.png
 # type1, type2 (static/animated), name, path,			position,scale,    wave,  ifHidden      collision (w,h,l for custom)

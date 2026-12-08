@@ -168,7 +168,7 @@ Table read(std::string filename) {
 		else if (type == "skybox") {
 			std::string path;
 			ss >> path;
-			//table["Skybox"].push_back(path); todo
+			table["Skybox"].push_back(path);
 		}
 		else if (type == "font") {
 			std::string path;
@@ -361,22 +361,27 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	shadersManager.load(&core, "AnimatedVertexShader", "PixelShader", "AnimatedModel");
 	shadersManager.load(&core, "DialogueVertexShader", "DialoguePixelShader", "Text");
 	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
+	shadersManager.load(&core, "SkyboxVertexShader", "SkyboxPixelShader", "Skybox");
 	Shaders& s = shadersManager.get("StaticModel");
 	Shaders& sAnima = shadersManager.get("AnimatedModel");
 	Shaders& sDebug = shadersManager.get("Debug");
 	Shaders& sText = shadersManager.get("Text");
+	Shaders& sSky = shadersManager.get("Skybox");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createPSO(&core, "AnimatedModel", sAnima.vertexShader, sAnima.pixelShader, VertexLayoutCache::getAnimatedLayout());
 	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getTextLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
+	psos.createSkyboxPSO(&core, "Skybox", sSky.vertexShader, sSky.pixelShader, VertexLayoutCache::getLayout());
 
+	// parse scene details to a custom table
 	Table table = read("scene.txt");
 
 	TextureManager tm;
 	ModelManager models;
-	models.build(&core, &tm, table);
+	models.build(&core, &tm, table); // load static and animated models to lists
 
+	// load models that will use animation controller (to talk)
 	std::vector<AnimationController> acontroller;
 	for (auto& model : models.animatedModels) {
 		if (model.ob.ctrl != "talker") continue;
@@ -385,20 +390,12 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		acontroller.push_back(c);
 	}
 
-	// dialogues
-	Dialogue dia;
-	dia.readDialogues("Dialogues.txt");
-	Text text;
-	text.load(&core, &tm, table);
-
-	bool mousePressedLastFrame = false;
-
 	Timer timer;
 	float time = 0, dt = 0;
-	Vec4 lights[4];
 
 	Camera cam;
 
+	// camera move
 	float x = win.width / 2, y = win.height / 2;
 	POINT pt;
 	pt.x = x;pt.y = y;
@@ -412,9 +409,20 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 	DebugDraw debugDraw(&core);
 
-	// directional light
+	// directional light, light colour
 	// point to the sun
 	Light light;
+	Vec4 lights[4];
+
+	Skybox sky;
+	sky.load(&core, &tm, table);
+
+	// dialogues
+	Dialogue dia;
+	dia.readDialogues("Dialogues.txt");
+	Text text;
+	text.load(&core, &tm, table);
+	bool mousePressedLastFrame = false;
 
 	while (1) {
 		// CPU (recording): update() writes CB data immediately ->
@@ -454,6 +462,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 			}
 			debugDraw.add(tri.worldBox);
 		}
+
+		// avoid repeated clicking response during one frame
 		bool mouseState = win.mouseButtons[0];
 		if (mouseState && !mousePressedLastFrame) {
 			if (dia.isPlaying) dia.nextLine();
@@ -463,14 +473,16 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		// draw models
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
-		// static model
+
+		//	--static model
 		models.draw(&core, psos, &s, &vp, &light, &time);
 
-		// animated model
+		//	--animated model
 		for (auto& c : acontroller) c.update(cam.pos, dia, dt);
 		models.update(dt);
 		models.drawA(&core, psos, &sAnima, &vp, &light, &time);
 
+		// draw bezier curve path
 		for (auto& c : acontroller) {
 			auto& P = c.model->ob.path;
 			if (P.size() != 4) continue;
@@ -488,6 +500,13 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 			debugDraw.add(it.ob.worldBox);
 		}
 		debugDraw.draw(&core, psos, &sDebug, &vp);
+
+		// draw skybox
+		Matrix sv = cam.View;
+		sv[3] = sv[7] = sv[11] = 0.0f; // remove translation
+		sv = p.mul(sv);
+		sky.draw(&core, psos, &sSky, &sv);
+
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
 		//debug 

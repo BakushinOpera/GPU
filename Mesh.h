@@ -592,3 +592,36 @@ public:
 		return v;
 	}
 };
+
+
+class Skybox {
+public:
+	Cube cube;
+	Mesh mesh;
+	std::vector<std::string> path;
+	int meshStart;
+
+	void load(Core* core, TextureManager* tm, Table& table) {
+		for (auto& p : table["Skybox"]) {
+			path.push_back(std::get<std::string>(p));
+		}
+		tm->load(core, path[0]); // currently has only 1 skybox and path, but prepare for more skybox
+		D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
+		D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc = {};
+		srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+		srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		srvDesc.Texture2D.MipLevels = 1;
+		core->device->CreateShaderResourceView(tm->get(path[0])->tex, &srvDesc, srvHandle);
+		meshStart = core->srvHeap.used - 1;
+
+		cube.init(core);
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, Matrix* vp) {
+		s->updateConstantBuffers("VP", vp);
+		s->apply(core);
+		psos.bind(core, "Skybox");
+		s->updateTexturePS(core, "tex", meshStart);
+		cube.mesh.draw(core);
+	}
+};
