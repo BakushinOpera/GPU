@@ -216,6 +216,8 @@ public:
 	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, Light* light, float* time, Matrix* w, AnimationInstance* inst) {
 		s->updateConstantBuffers("lightDir", &light->lightDir);
 		s->updateConstantBuffers("lightColour", &light->lightColour);
+		s->updateConstantBuffers("plightPos", &light->plightPos);
+		s->updateConstantBuffers("plightCol", &light->plightCol);
 		s->updateConstantBuffers("time", time);
 		s->updateConstantBuffers("VP", vp);
 		s->updateConstantBuffers("W", w);
@@ -300,6 +302,8 @@ public:
 		if (pending.empty()) return;
 		s->updateConstantBuffers("lightDir", &light->lightDir);
 		s->updateConstantBuffers("lightColour", &light->lightColour);
+		s->updateConstantBuffers("plightPos", &light->plightPos);
+		s->updateConstantBuffers("plightCol", &light->plightCol);
 		s->updateConstantBuffers("time", time);
 		s->updateConstantBuffers("VP", vp);
 		s->apply(core);

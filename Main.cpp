@@ -296,7 +296,9 @@ public:
 		return std::string(names[currentState]) + " u=" + std::to_string(curve_u) + " dist=" + std::to_string(dist);
 	}
 };
-
+std::string debugText(Vec3 camPos) {
+	return " X=" + std::to_string(camPos.x) + " Z=" + std::to_string(camPos.z);
+}
 class EventTrigger {
 public:
 	static void ExextueTrigger(trigger& t, Dialogue* dia, ModelManager* mm) {
@@ -453,6 +455,9 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
 		cam.Direction(dt, dx, dy);
+
+		// debug show coordinates
+		text.add(win, debugText(cam.pos), 0, 50);
 
 		for (auto& it : table["Trigger"]) {
 			trigger& tri= std::get<trigger>(it);

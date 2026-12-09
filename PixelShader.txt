@@ -1,15 +1,18 @@
 Texture2D tex: register(t0);
 Texture2D normalMap: register(t1);
 SamplerState samplerLinear: register(s0);
-cbuffer bufferName {
-	float3 lightDir;
-	float3 lightColour;
-}
+cbuffer lightBuffer {
+	float3 lightDir;		// directional light
+	float3 lightColour;		// directional light
+	float4 plightPos[4];	// point light
+	float4 plightCol[4];	// point light
+};
 struct PS_INPUT {
 	float4 Pos: SV_POSITION;
 	float3 Normal: NORMAL;
 	float4 Tangent: TANGENT;
 	float2 TexCoords: TEXCOORD;
+	float3 WorldPos: TEXCOORD01;
 };
 float4 PS(PS_INPUT input) : SV_Target0{
 	float3 T = normalize(input.Tangent.xyz);
@@ -22,11 +25,22 @@ float4 PS(PS_INPUT input) : SV_Target0{
 
 	float3 worldNormal = normalize(mul(normalSample, TBN));
 
+	// compute point light
+	float3 total = 0;
+	for (int i=0;i<4;i++){
+		float3 toLight = plightPos[i].xyz - input.WorldPos;
+		float dist = length(toLight);
+		float3 l = toLight/max(dist, 0.0001);
+		float nDotl = max(dot(worldNormal, l), 0);
+		float atten = 1.0/max(dist*dist, 0.01);
+		total += plightPos[i].rgb * nDotl * atten;
+	}
+
 	float d = max(dot(worldNormal, lightDir),0);
 	float3 ambient = float3(0.05,0.05,0.05);
 	float4 colour = tex.Sample(samplerLinear, input.TexCoords);
-	//float4 normals = normalMap.Sample(samplerLinear, input.TexCoords);
+
 	if(colour.a < 0.5) discard;
-	colour.rgb = colour.rgb * (ambient + lightColour * d);
+	colour.rgb = colour.rgb * (ambient + lightColour * d + total);
 	return float4(colour.rgb, 1.0);
 }

@@ -17,6 +17,7 @@ struct PS_INPUT{
 	float3 Normal: NORMAL;
 	float4 Tangent: TANGENT;
 	float2 TexCoords: TEXCOORD;
+	float3 WorldPos: TEXCOORD01;
 };
 PS_INPUT VS(VS_INPUT input){
 	PS_INPUT output;
@@ -26,6 +27,7 @@ PS_INPUT VS(VS_INPUT input){
 	transform += bones[input.BoneIDs[3]] * input.BoneWeights[3];
 	output.Pos = mul(input. Pos, transform);
 	output.Pos = mul(output.Pos, W);
+	output.WorldPos = output.Pos.xyz;
 	output.Pos = mul(output. Pos, VP);
 
 	output.Normal = mul(input.Normal, (float3x3)transform);

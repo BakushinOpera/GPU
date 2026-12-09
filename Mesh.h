@@ -26,8 +26,18 @@ struct ANIMATED_VERTEX {
 };
 struct Light {
 	Vec3 lightDir, lightColour;
-	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0.6, 0.6, 0.6)) {
+	Vec4 plightPos[4], plightCol[4];
+	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0, 0, 0)) {
 		lightDir = lightDir.normalize();
+		plightPos[0] = Vec4{ 0,2,0,0 };
+		plightPos[1] = Vec4{ 10,2,0,0 };
+		plightPos[2] = Vec4{ 20,2,0,0 };
+		plightPos[3] = Vec4{ 30,2,0,0 };
+
+		plightCol[0] = Vec4{ 20,20,20,0 };
+		plightCol[1] = Vec4{ 0,0,0,0 };
+		plightCol[2] = Vec4{ 0,0,0,0 };
+		plightCol[3] = Vec4{ 0,0,0,0 };
 	}
 };
 
