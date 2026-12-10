@@ -15,6 +15,9 @@ struct PS_INPUT {
 	float3 WorldPos: TEXCOORD01;
 };
 float4 PS(PS_INPUT input) : SV_Target0{
+	float4 colour = tex.Sample(samplerLinear, input.TexCoords);
+	if(colour.a < 0.5) discard;
+
 	float3 T = normalize(input.Tangent.xyz);
 	float3 N = normalize(input.Normal);
 	float3 B = cross(N, T) * input.Tangent.w;
@@ -38,9 +41,7 @@ float4 PS(PS_INPUT input) : SV_Target0{
 
 	float d = max(dot(worldNormal, lightDir),0);
 	float3 ambient = float3(0.05,0.05,0.05);
-	float4 colour = tex.Sample(samplerLinear, input.TexCoords);
 
-	if(colour.a < 0.5) discard;
 	colour.rgb = colour.rgb * (ambient + lightColour * d + total);
 	return float4(colour.rgb, 1.0);
 }

@@ -123,7 +123,7 @@ public:
 	}
 
 	void uploadResource(ID3D12Resource* dstResource, const void* data, unsigned int size, D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* texFootprint = NULL);
-
+	void uploadTextureMips(ID3D12Resource* dstResource, const void* data, unsigned long long size, D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprint, unsigned int numMips);
 	void beginFrame();
 	void finishFrame();
 

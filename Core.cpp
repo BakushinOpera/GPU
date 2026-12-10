@@ -271,6 +271,46 @@ void Core::uploadResource(ID3D12Resource* dstResource, const void* data, unsigne
 	flushGraphicsQueue();
 	uploadBuffer->Release();
 }
+void Core::uploadTextureMips(ID3D12Resource* dstResource, const void* data, unsigned long long size, D3D12_RESOURCE_STATES targetState, D3D12_PLACED_SUBRESOURCE_FOOTPRINT* footprint, unsigned int numMips) {
+	ID3D12Resource* uploadBuffer;
+	D3D12_HEAP_PROPERTIES heapProps = {};
+	heapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+	D3D12_RESOURCE_DESC bufferDesc = {};
+	bufferDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	bufferDesc.Width = size;
+	bufferDesc.Height = 1;
+	bufferDesc.DepthOrArraySize = 1;
+	bufferDesc.MipLevels = 1;
+	bufferDesc.SampleDesc.Count = 1;
+	bufferDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	device->CreateCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &bufferDesc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, NULL, IID_PPV_ARGS(&uploadBuffer));
+
+	// get pointer to allocated memory on upload heap (Map)
+	void* mappeddata = NULL;
+	uploadBuffer->Map(0, NULL, &mappeddata);
+	memcpy(mappeddata, data, size);
+	uploadBuffer->Unmap(0, NULL);
+
+	ResetCommandList();
+
+	// issue copy command
+	for (unsigned int i = 0;i < numMips;i++) {
+		D3D12_TEXTURE_COPY_LOCATION src = {};
+		src.pResource = uploadBuffer;
+		src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+		src.PlacedFootprint = footprint[i];
+		D3D12_TEXTURE_COPY_LOCATION dst = {};
+		dst.pResource = dstResource;
+		dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+		dst.SubresourceIndex = i;
+		getCommandList()->CopyTextureRegion(&dst, 0, 0, 0, &src, NULL);
+	}
+	Barrier::add(dstResource, D3D12_RESOURCE_STATE_COPY_DEST, targetState, getCommandList());
+	runCommandList();
+	flushGraphicsQueue();
+	uploadBuffer->Release();
+}
 void Core::beginFrame() {
 	graphicsQueueFence[frameIndex()].wait();
 	D3D12_CPU_DESCRIPTOR_HANDLE renderTargetViewHandle = backbufferHeap->GetCPUDescriptorHandleForHeapStart();

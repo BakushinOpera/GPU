@@ -13,17 +13,30 @@ public:
 	int heapOffset;
 
 	void init(Core* core, int width, int height, int channels, void* data) {
-		D3D12_HEAP_PROPERTIES heapDesc;
-		memset(&heapDesc, 0, sizeof(D3D12_HEAP_PROPERTIES));
+		// calculate level of detail
+		int LODs = 1; 
+		int m = (std::max)(width, height);
+		while (m > 1) { m >>= 1;LODs++; }
+
+		std::vector<std::vector<unsigned char>> levels(LODs);
+		std::vector<int> ws(LODs), hs(LODs);
+		ws[0] = width; hs[0] = height;
+		levels[0].assign((unsigned char*)data, (unsigned char*)data + width * height * 4);
+		for (int i = 1;i < LODs;i++) {
+			ws[i] = (std::max)(1, ws[i - 1] / 2);
+			hs[i] = (std::max)(1, hs[i - 1] / 2);
+			downsample(levels[i - 1].data(), ws[i - 1], hs[i - 1], levels[i], ws[i], hs[i]);
+		}
+		
+		D3D12_HEAP_PROPERTIES heapDesc = {};
 		heapDesc.Type = D3D12_HEAP_TYPE_DEFAULT;
 
-		D3D12_RESOURCE_DESC textureDesc;
-		memset(&textureDesc, 0, sizeof(D3D12_RESOURCE_DESC));
+		D3D12_RESOURCE_DESC textureDesc = {};
 		textureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 		textureDesc.Width = width;
 		textureDesc.Height = height;
 		textureDesc.DepthOrArraySize = 1;
-		textureDesc.MipLevels = 1;
+		textureDesc.MipLevels = LODs;
 		textureDesc.Format = format;
 		textureDesc.SampleDesc.Count = 1;
 		textureDesc.SampleDesc.Quality = 0;
@@ -32,24 +45,23 @@ public:
 
 		core->device->CreateCommittedResource(&heapDesc, D3D12_HEAP_FLAG_NONE, &textureDesc,
 			D3D12_RESOURCE_STATE_COPY_DEST, NULL, IID_PPV_ARGS(&tex));
+		
 		D3D12_RESOURCE_DESC desc = tex->GetDesc();
 		unsigned long long size;
-		D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
-		core->device->GetCopyableFootprints(&desc, 0, 1, 0, &footprint, NULL, NULL, &size);
-
-		//unsigned int alignedWidth = ((width * channels) + 255) & ~255;
-		//core->uploadResource(tex, data, alignedWidth * height,
-		//	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
+		// get footprints from all layers.
+		std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints(LODs);
+		core->device->GetCopyableFootprints(&desc, 0, LODs, 0, footprints.data(), NULL, NULL, &size);
 
 		std::vector<unsigned char> uploadData(size, 0);
-		unsigned int bytesPerPixel = 4;
-		unsigned int rowBytesToCopy = width * bytesPerPixel;
-		for (unsigned int i = 0;i < height;i++) {
-			void* destPtr = uploadData.data() + i * footprint.Footprint.RowPitch;
-			const void* srcPtr = reinterpret_cast<const unsigned char*>(data) + i * rowBytesToCopy;
-			memcpy(destPtr, srcPtr, rowBytesToCopy);
+		for (int i = 0;i < LODs;i++) {
+			unsigned int rowBytes = ws[i] * 4;
+			for (int row = 0;row < hs[i];row++) {
+				unsigned char* dst = uploadData.data() + footprints[i].Offset + row * footprints[i].Footprint.RowPitch;
+				const unsigned char* src = levels[i].data() + row * rowBytes;
+				memcpy(dst, src, rowBytes);
+			}
 		}
-		core->uploadResource(tex, uploadData.data(), size, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &footprint);
+		core->uploadTextureMips(tex, uploadData.data(), size, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, footprints.data(), LODs);
 
 		D3D12_CPU_DESCRIPTOR_HANDLE srvHandle = core->srvHeap.getNextCPUHandle();
 
@@ -57,7 +69,7 @@ public:
 		srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		srvDesc.Format = format;
 		srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-		srvDesc.Texture2D.MipLevels = 1;
+		srvDesc.Texture2D.MipLevels = LODs;
 		core->device->CreateShaderResourceView(tex, &srvDesc, srvHandle);
 
 		heapOffset = core->srvHeap.used - 1;
@@ -70,6 +82,20 @@ public:
 		}
 		init(core, width, height, 4, texels);
 		stbi_image_free(texels);
+	}
+	static void downsample(const unsigned char* src, int sw, int sh, std::vector<unsigned char>& dst, int dw, int dh) {
+		dst.resize(dw * dh * 4);
+		for (int y = 0;y < dh;y++) {
+			for (int x = 0;x < dw;x++) {
+				int x0 = min(x * 2, sw - 1), x1 = min(x * 2 + 1, sw - 1);
+				int y0 = min(y * 2, sh - 1), y1 = min(y * 2 + 1, sh - 1);
+				for (int c = 0;c < 4;c++) {
+					int sum = src[(y0 * sw + x0) * 4 + c] + src[(y0 * sw + x1) * 4 + c]
+							+ src[(y1 * sw + x0) * 4 + c] + src[(y1 * sw + x1) * 4 + c];
+					dst[(y * dw + x) * 4 + c] = (unsigned char)((sum + 2) / 4);
+				}
+			}
+		}
 	}
 };
 class TextureManager {

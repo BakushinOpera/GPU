@@ -156,7 +156,7 @@ public:
 			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
+			srvDesc.Texture2D.MipLevels = -1;
 			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("albedo").getValue())->tex, &srvDesc, srvHandle);
 			meshStart.push_back(core->srvHeap.used - 1);
 
@@ -165,7 +165,7 @@ public:
 			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
+			srvDesc.Texture2D.MipLevels = -1;
 			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("nh").getValue())->tex, &srvDesc, srvHandle);
 
 			mesh->init(core, vertices, gemmeshes[i].indices);
@@ -277,7 +277,7 @@ public:
 			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
 			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
+			srvDesc.Texture2D.MipLevels = -1;
 			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("albedo").getValue())->tex, &srvDesc, srvHandle);
 			meshStart.push_back(core->srvHeap.used - 1);
 
@@ -286,7 +286,7 @@ public:
 			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
+			srvDesc.Texture2D.MipLevels = -1;
 			core->device->CreateShaderResourceView(tm->get(gemmeshes[i].material.find("nh").getValue())->tex, &srvDesc, srvHandle);
 
 			mesh->init(core, vertices, gemmeshes[i].indices);
