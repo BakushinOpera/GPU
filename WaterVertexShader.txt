@@ -1,0 +1,22 @@
+cbuffer waterBuffer{
+	float4x4 VP;
+	float4x4 W;
+}
+struct VS_INPUT{
+	float4 Pos: POSITION;
+	float3 Normal: NORMAL;
+	float4 Tangent: TANGENT;
+	float2 TexCoords: TEXCOORD;
+};
+struct PS_INPUT{ 
+	float4 Pos: SV_POSITION;
+	float3 WorldPos: TEXCOORD;
+};
+PS_INPUT VS(VS_INPUT input){
+	PS_INPUT output;
+	float4 worldPos = mul(input.Pos, W);
+	output.WorldPos = worldPos.xyz;
+	output.Pos = mul(worldPos, VP);
+
+	return output;
+}

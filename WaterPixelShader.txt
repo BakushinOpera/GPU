@@ -1,0 +1,50 @@
+#define PI 3.14159265359f
+
+Texture2D waterNormal: register(t0);
+Texture2D sky: register(t1);
+SamplerState samplerLinear: register(s0);
+
+cbuffer waterPSbuffer{
+	float3 cameraPos;
+	float time;
+};
+
+struct PS_INPUT{ 
+	float4 Pos: SV_POSITION;
+	float3 WorldPos: TEXCOORD;
+};
+
+static const float  tiling       = 0.15;                    // ripple density: bigger = smaller ripples
+static const float2 scrollA      = float2(0.03, 0.01);      // scroll speed/direction of layer A
+static const float2 scrollB      = float2(-0.02, 0.025);    // scroll speed/direction of layer B
+static const float  waveStrength = 0.4;                     // 0 = mirror-flat, 1 = full normal map
+static const float3 waterColour  = float3(0.01, 0.03, 0.05);// deep water colour
+static const float  F0           = 0.02;                    // reflection when looking straight down
+
+
+// reflect sky
+float2 dirToSkyUV(float3 d){
+	float u = 0.5 + atan2(d.z, d.x) / (2.0f*PI);
+	float v = 0.5 - asin(d.y) / PI;
+	return float2(u,v);
+}
+
+float4 PS(PS_INPUT input) : SV_Target0{
+	float2 uv = input.WorldPos.xz * tiling;
+	float3 nA = waterNormal.Sample(samplerLinear, uv + scrollA * time).rgb * 2.0f - 1.0f;
+	float3 nB = waterNormal.Sample(samplerLinear, uv*1.7f + scrollB * time).rgb * 2.0f - 1.0f;
+	float3 nT = normalize(nA+nB);
+
+	float3 N = normalize(float3(nT.x*waveStrength, nT.z, nT.y*waveStrength));
+	float3 V = normalize(input.WorldPos - cameraPos);
+	float3 R = reflect(V,N);
+	R.y = abs(R.y);
+	float3 skyColour = sky.Sample(samplerLinear, dirToSkyUV(normalize(R))).rgb;
+
+	float cosTh = saturate(dot(N, -V));
+	float fresnel = F0 + (1.0f - F0) * pow(1.0f - cosTh, 5.0f);
+
+	float3 colour = lerp(waterColour, skyColour, fresnel);
+	//return float4(N*0.5+0.5, 1.0);
+	return float4(colour, 1.0);
+}

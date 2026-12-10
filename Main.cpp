@@ -170,6 +170,11 @@ Table read(std::string filename) {
 			ss >> path;
 			table["Skybox"].push_back(path);
 		}
+		else if (type == "water") {
+			object ob;
+			ss >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale;
+			table["Water"].push_back(ob);
+		}
 		else if (type == "font") {
 			std::string path;
 			ss >> path;
@@ -364,17 +369,20 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	shadersManager.load(&core, "DialogueVertexShader", "DialoguePixelShader", "Text");
 	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	shadersManager.load(&core, "SkyboxVertexShader", "SkyboxPixelShader", "Skybox");
+	shadersManager.load(&core, "WaterVertexShader", "WaterPixelShader", "Water");
 	Shaders& s = shadersManager.get("StaticModel");
 	Shaders& sAnima = shadersManager.get("AnimatedModel");
 	Shaders& sDebug = shadersManager.get("Debug");
 	Shaders& sText = shadersManager.get("Text");
 	Shaders& sSky = shadersManager.get("Skybox");
+	Shaders& sWater = shadersManager.get("Water");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createPSO(&core, "AnimatedModel", sAnima.vertexShader, sAnima.pixelShader, VertexLayoutCache::getAnimatedLayout());
 	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getTextLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createSkyboxPSO(&core, "Skybox", sSky.vertexShader, sSky.pixelShader, VertexLayoutCache::getLayout());
+	psos.createWaterPSO(&core, "Water", sWater.vertexShader, sWater.pixelShader, VertexLayoutCache::getLayout());
 
 	// parse scene details to a custom table
 	Table table = read("scene.txt");
@@ -416,8 +424,14 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	Light light;
 	Vec4 lights[4];
 
+	// skybox
 	Skybox sky;
 	sky.load(&core, &tm, table);
+	int currentSky = 0;
+
+	// water
+	Water water;
+	water.load(&core, &tm, table);
 
 	// dialogues
 	Dialogue dia;
@@ -510,7 +524,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		Matrix sv = cam.View;
 		sv[3] = sv[7] = sv[11] = 0.0f; // remove translation
 		sv = p.mul(sv);
-		sky.draw(&core, psos, &sSky, &sv);
+		sky.draw(&core, psos, &sSky, &sv, currentSky);
+
+		// draw water
+		water.draw(&core, psos, &sWater, &vp, &time, &cam.pos, currentSky);
 
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);

@@ -152,6 +152,7 @@ public:
 	void createDebugBox(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout);
 	void createTextPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout);
 	void createSkyboxPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout);
+	void createWaterPSO(Core* core, std::string name, ID3DBlob* vs, ID3DBlob* ps, D3D12_INPUT_LAYOUT_DESC layout);
 	void bind(Core* core, std::string name) {
 		core->getCommandList()->SetPipelineState(psos[name]);
 	}

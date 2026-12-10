@@ -236,7 +236,6 @@ struct AnimatedModel {
 	AnimationInstance inst;
 };
 
-
 class StaticMesh {
 public:
 	std::vector<Mesh*> meshes;
