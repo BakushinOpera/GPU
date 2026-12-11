@@ -1,0 +1,29 @@
+cbuffer lightBuffer {
+	float3 lightDir;
+	float3 lightColour;
+	float4 plightPos[4];
+	float4 plightCol[4];
+};
+struct PS_INPUT {
+	float4 Pos: SV_POSITION;
+	float3 WorldPos: TEXCOORD;
+};
+static const float3 groundColour = float3(0.35, 0.35, 0.35);
+
+float4 PS(PS_INPUT input) : SV_Target0{
+	float3 N = float3(0, 1, 0);
+
+	float3 total = 0;
+	for (int i = 0; i < 4; i++) {
+		float3 toLight = plightPos[i].xyz - input.WorldPos;
+		float dist = length(toLight);
+		float3 l = toLight/max(dist, 0.0001);
+		float nDotl = max(dot(N, l), 0);
+		float atten = 1.0/max(dist*dist, 0.01);
+		total += plightCol[i].rgb * nDotl * atten;
+	}
+	float d = max(dot(N, lightDir), 0);
+	float3 ambient = float3(0.05, 0.05, 0.05);
+
+	return float4(groundColour * (ambient + lightColour * d + total), 1.0);
+}

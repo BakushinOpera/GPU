@@ -7,7 +7,7 @@
 class Camera {
 public:
 	Matrix View;
-	float time = 0, yaw=0, pitch=0, sens = 0.008, speed = 5;
+	float time = 0, yaw=1.5, pitch=0, sens = 0.008, speed = 5;
 	Vec3 pos = Vec3(0,2,0);
 	Box box = { Vec3(-0.5,-2,-0.5),Vec3(0.5,0,0.5) };
 	Camera() {}

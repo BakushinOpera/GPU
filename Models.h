@@ -86,7 +86,6 @@ public:
 		t = 0;
 		looping = loop;
 		finished = false;
-		// blend todo
 	}
 	void resetAnimationTime() { t -= animation->animations[currentAnimation].duration(); }
 	bool animationFinished(){
@@ -112,9 +111,6 @@ public:
 			matrices[i] = animation->interpolateBoneToGlobal(currentAnimation, matrices, frame, interpolationFact, i);
 		}
 		animation->calcFinalTransforms(matrices);
-	}
-	void blend() {
-		//todo
 	}
 };
 class AnimatedMesh {
@@ -327,9 +323,12 @@ public:
 	std::map<std::string, AnimatedMesh> ameshes;
 	std::vector<StaticModel> staticModels;
 	std::vector<AnimatedModel> animatedModels;
+	std::vector<object>walls;
+	int currentLevel = 1;
 
 	void update(float dt) {
 		for (auto& am : animatedModels) {
+			if (am.ob.level != currentLevel) continue;
 			if (am.ob.visible) am.inst.update(dt);
 		}
 	}
@@ -395,11 +394,14 @@ public:
 			am.ob = ob;
 			load(core, tm, ob.meshPath, am);
 		}
+		for (auto& v : table["Wall"]) {
+			walls.push_back(std::get<object>(v));
+		}
 	}
 	void add() {
 		for (int i = 0;i < staticModels.size();i++) {
 			if (!staticModels[i].ob.visible) continue;
-
+			if (staticModels[i].ob.level != currentLevel) continue;
 			Matrix w = w.identity().scaling(staticModels[i].ob.scale);
 			Matrix t = t.Translation(staticModels[i].ob.pos);
 			w = t.mul(w);
@@ -415,6 +417,7 @@ public:
 	void drawA(Core* core, PSOManager& psos, Shaders* s, void* vp, Light* light, float* time) {
 		for (auto& am : animatedModels) {
 			if (!am.ob.visible) continue;
+			if (am.ob.level != currentLevel) continue;
 			Matrix w = Matrix::Translation(am.ob.pos) * Matrix::Rotation_Y(am.ob.yaw) * Matrix::scaling(am.ob.scale);
 			am.mesh->draw(core, psos, s, vp, light, time, &w, &am.inst);
 		}
@@ -423,15 +426,20 @@ public:
 		for (int i = 0;i < staticModels.size();i++) {
 			// a hidden model has no collision
 			if (!staticModels[i].ob.visible) continue;
-
+			if (staticModels[i].ob.level != currentLevel) continue;
 			if (Box::Overlap(b, staticModels[i].ob.worldBox))
 				return true;
 		}
 		for (int i = 0;i < animatedModels.size();i++) {
 			// a hidden model has no collision
 			if (!animatedModels[i].ob.visible) continue;
-
+			if (animatedModels[i].ob.level != currentLevel) continue;
 			if (Box::Overlap(b, animatedModels[i].ob.worldBox))
+				return true;
+		}
+		for (int i = 0;i < walls.size();i++) {
+			if (walls[i].level != currentLevel) continue;
+			if (Box::Overlap(b, walls[i].worldBox))
 				return true;
 		}
 		return false;

@@ -5,7 +5,7 @@ Texture2D sky: register(t1);
 SamplerState samplerLinear: register(s0);
 
 cbuffer waterPSbuffer{
-	float3 cameraPos;
+	float3 camPos;
 	float time;
 };
 
@@ -36,7 +36,7 @@ float4 PS(PS_INPUT input) : SV_Target0{
 	float3 nT = normalize(nA+nB);
 
 	float3 N = normalize(float3(nT.x*waveStrength, nT.z, nT.y*waveStrength));
-	float3 V = normalize(input.WorldPos - cameraPos);
+	float3 V = normalize(input.WorldPos - camPos);
 	float3 R = reflect(V,N);
 	R.y = abs(R.y);
 	float3 skyColour = sky.Sample(samplerLinear, dirToSkyUV(normalize(R))).rgb;

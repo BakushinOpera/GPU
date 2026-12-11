@@ -111,6 +111,7 @@ Table read(std::string filename) {
 	Table table;
 	std::ifstream file(filename);
 	std::string line;
+	int level = 1;
 	while (std::getline(file, line)) {
 		if (line.empty() || line[0] == '#')continue;
 		std::istringstream ss(line);
@@ -118,6 +119,7 @@ Table read(std::string filename) {
 		ss >> type;
 		if (type == "model") {
 			object ob;
+			ob.level = level;
 			std::string type2, collide;
 			bool hidden = 0;
 			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> hidden >> collide;
@@ -141,6 +143,9 @@ Table read(std::string filename) {
 					Vec3 p;
 					p.y = 0;
 					while (ps >> p.x >> p.z) ob.path.push_back(p+ob.pos);
+				}
+				else if (key == "next") {
+					ob.nextLv = std::stoi(val);
 				}
 			}
 
@@ -172,6 +177,7 @@ Table read(std::string filename) {
 		}
 		else if (type == "water") {
 			object ob;
+			ob.level = level;
 			ss >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale;
 			table["Water"].push_back(ob);
 		}
@@ -182,6 +188,7 @@ Table read(std::string filename) {
 		}
 		else if (type == "trigger") {
 			trigger t;
+			t.level = level;
 			Vec3 pos, sizeWHL;
 			ss >> t.name >> pos.x >> pos.y >> pos.z >> sizeWHL.x >> sizeWHL.y >> sizeWHL.z;
 
@@ -197,6 +204,28 @@ Table read(std::string filename) {
 				}
 			}
 			table["Trigger"].push_back(t);
+		}
+		else if (type == "level"){
+			ss >> level;
+		}
+		else if (type == "spawn") {
+			object ob;
+			ob.level = level;
+			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z;
+			table["Spawn"].push_back(ob);
+		}
+		else if (type == "ground") {
+			object ob;
+			ob.level = level;
+			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale;
+			table["Ground"].push_back(ob);
+		}
+		else if (type == "wall") {
+			object ob;
+			ob.level = level;
+			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.sizeWHL.x >> ob.sizeWHL.y >> ob.sizeWHL.z;
+			ob.worldBox = Box::buildWorldBox(ob.pos, ob.sizeWHL);
+			table["Wall"].push_back(ob);
 		}
 	}
 	return table;
@@ -223,7 +252,7 @@ public:
 	void updateState(Vec3 camPos, Dialogue& dia, float dt) {
 		switch (currentState) {
 		case Idle:
-			if (inRange(camPos, talkDist)) switchState(Turn, idleAnim, 1);
+			if (inRange(camPos, talkDist) && !dia.isPlaying) switchState(Turn, idleAnim, 1);
 			break;
 		case Turn:
 			if (turnTowards(camPos, dt)) {
@@ -235,8 +264,8 @@ public:
 			if (!dia.isPlaying) switchState(Move, walkAnim, 1);
 			break;
 		case Move:
-			// arrive target position, play particle for camera
-			if (moveScripted(dt)) model->ob.visible = false;
+			// arrive target position then disappear
+			if (moveScripted(dt)) { model->ob.visible = false; done = true; }
 			else if (!inRange(camPos, stopDist)) switchState(Wait, idleAnim, 1);
 			break;
 		case Wait:
@@ -326,6 +355,16 @@ public:
 		}
 	}
 };
+
+void switchLevel(int lv, ModelManager& models, Camera& cam, int& currentSky, Table& table) {
+	models.currentLevel = lv;
+	currentSky = lv - 1;
+	for (auto& v : table["Spawn"]) {
+		object& sp = std::get<object>(v);
+		if (sp.level == lv) cam.pos = sp.pos;
+	}
+}
+
 class Timer{
 private:
 	LARGE_INTEGER freq;   // Frequency of the performance counter
@@ -370,12 +409,14 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	shadersManager.load(&core, "VertexShader", "DebugPixelShader", "Debug");
 	shadersManager.load(&core, "SkyboxVertexShader", "SkyboxPixelShader", "Skybox");
 	shadersManager.load(&core, "WaterVertexShader", "WaterPixelShader", "Water");
+	shadersManager.load(&core, "WaterVertexShader", "GroundPixelShader", "Ground");
 	Shaders& s = shadersManager.get("StaticModel");
 	Shaders& sAnima = shadersManager.get("AnimatedModel");
 	Shaders& sDebug = shadersManager.get("Debug");
 	Shaders& sText = shadersManager.get("Text");
 	Shaders& sSky = shadersManager.get("Skybox");
 	Shaders& sWater = shadersManager.get("Water");
+	Shaders& sGround = shadersManager.get("Ground");
 
 	psos.createPSO(&core, "StaticModel", s.vertexShader, s.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createPSO(&core, "AnimatedModel", sAnima.vertexShader, sAnima.pixelShader, VertexLayoutCache::getAnimatedLayout());
@@ -383,6 +424,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createSkyboxPSO(&core, "Skybox", sSky.vertexShader, sSky.pixelShader, VertexLayoutCache::getLayout());
 	psos.createWaterPSO(&core, "Water", sWater.vertexShader, sWater.pixelShader, VertexLayoutCache::getLayout());
+	psos.createWaterPSO(&core, "Ground", sGround.vertexShader, sGround.pixelShader, VertexLayoutCache::getLayout());
 
 	// parse scene details to a custom table
 	Table table = read("scene.txt");
@@ -433,6 +475,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	Water water;
 	water.load(&core, &tm, table);
 
+	// ground
+	Ground ground;
+	ground.load(&core, table);
+	switchLevel(1, models, cam, currentSky, table);
+
 	// dialogues
 	Dialogue dia;
 	dia.readDialogues("Dialogues.txt");
@@ -452,29 +499,41 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		dt = timer.dt();
 		time += dt;
 		
+		for (auto& c : acontroller) {
+			if (c.done && c.model->ob.nextLv > 0) {
+				c.done = false;
+				switchLevel(c.model->ob.nextLv, models, cam, currentSky, table);
+			}
+		}
+
 		// move and collision response
-		Vec3 dest = cam.pos, offset = cam.Move(win, dt);
-		dest.x += offset.x;
-		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
-			cam.pos.x = dest.x;
+		if (!dia.isPlaying) {
+			Vec3 dest = cam.pos, offset = cam.Move(win, dt);
+			dest.x += offset.x;
+			if (!models.collides(Box::OffsetBox(cam.box, dest))) {
+				cam.pos.x = dest.x;
+			}
+			else dest.x -= offset.x;
+			dest.z += offset.z;
+			if (!models.collides(Box::OffsetBox(cam.box, dest))) {
+				cam.pos.z = dest.z;
+			}
+			else dest.z -= offset.z;
 		}
-		else dest.x -= offset.x;
-		dest.z += offset.z;
-		if (!models.collides(Box::OffsetBox(cam.box, dest))) {
-			cam.pos.z = dest.z;
-		}
-		else dest.z -= offset.z;
 
 		// mouse moving
 		dx = win.mousex - x, dy = win.mousey - y;
 		SetCursorPos(pt.x, pt.y);
-		cam.Direction(dt, dx, dy);
+		if (!dia.isPlaying) {
+			cam.Direction(dt, dx, dy);
+		}
 
 		// debug show coordinates
 		text.add(win, debugText(cam.pos), 0, 50);
 
 		for (auto& it : table["Trigger"]) {
 			trigger& tri= std::get<trigger>(it);
+			if (tri.level != models.currentLevel) continue;
 			if (!tri.isTrigger && Box::Overlap(Box::OffsetBox(cam.box, cam.pos), tri.worldBox)) {
 				tri.isTrigger = true;
 				EventTrigger::ExextueTrigger(tri, &dia, &models);
@@ -489,15 +548,16 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		}
 		mousePressedLastFrame = mouseState;
 
-		// draw models
 		Matrix v = cam.View;
 		Matrix vp = p.mul(v); // v*p
 
+		// draw models
 		//	--static model
 		models.draw(&core, psos, &s, &vp, &light, &time);
 
 		//	--animated model
-		for (auto& c : acontroller) c.update(cam.pos, dia, dt);
+		for (auto& c : acontroller)
+			if (c.model->ob.level == models.currentLevel) c.update(cam.pos, dia, dt);
 		models.update(dt);
 		models.drawA(&core, psos, &sAnima, &vp, &light, &time);
 
@@ -518,6 +578,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		for (auto& it : models.animatedModels) {
 			debugDraw.add(it.ob.worldBox);
 		}
+		for (auto& w : models.walls) {
+			if (w.level == models.currentLevel) debugDraw.add(w.worldBox);
+		}
+			
 		debugDraw.draw(&core, psos, &sDebug, &vp);
 
 		// draw skybox
@@ -527,8 +591,10 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		sky.draw(&core, psos, &sSky, &sv, currentSky);
 
 		// draw water
-		water.draw(&core, psos, &sWater, &vp, &time, &cam.pos, currentSky);
-
+		if(water.level == models.currentLevel)
+			water.draw(&core, psos, &sWater, &vp, &time, &cam.pos, currentSky);
+		ground.draw(&core, psos, &sGround, &vp, &light, models.currentLevel);
+		
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
 		//debug 

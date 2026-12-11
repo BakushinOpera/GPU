@@ -27,7 +27,7 @@ struct ANIMATED_VERTEX {
 struct Light {
 	Vec3 lightDir, lightColour;
 	Vec4 plightPos[4], plightCol[4];
-	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0, 0, 0)) {
+	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0.6, 0.6, 0.6)) {
 		lightDir = lightDir.normalize();
 		plightPos[0] = Vec4{ 0,2,0,0 };
 		plightPos[1] = Vec4{ 10,2,0,0 };
@@ -55,6 +55,9 @@ struct object {
 	std::string ctrl;
 	std::string diaID;
 	std::vector<Vec3> path;
+
+	int level = 1;
+	int nextLv = 0;
 };
 struct triggerAction {
 	std::string type;
@@ -65,6 +68,7 @@ struct trigger {
 	Box worldBox;
 	bool isTrigger = false;
 	std::vector<triggerAction> actions;
+	int level = 1;
 };
 
 using Variance = std::variant<std::string, object, trigger>;
@@ -643,11 +647,13 @@ public:
 	std::vector<std::string> skyPath;
 	std::string waterPath;
 	std::vector<int> meshStart;
+	int level = 1;
 
 	void load(Core* core, TextureManager* tm, Table& table) {
 		waterPath = std::get<object>(table["Water"][0]).meshPath;
 		pos = std::get<object>(table["Water"][0]).pos;
 		scale = std::get<object>(table["Water"][0]).scale;
+		level = std::get<object>(table["Water"][0]).level;
 
 		tm->load(core, waterPath, DXGI_FORMAT_R8G8B8A8_UNORM);
 
@@ -658,7 +664,7 @@ public:
 			srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 			srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 			srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D.MipLevels = 1;
+			srvDesc.Texture2D.MipLevels = -1;
 			core->device->CreateShaderResourceView(tm->get(waterPath)->tex, &srvDesc, srvHandle);
 			meshStart.push_back(core->srvHeap.used - 1);
 
@@ -677,7 +683,8 @@ public:
 		plane.init(core);
 	}
 	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, float* time, void* camPos, int currentSky) {
-		Matrix w = w.scaling(scale);
+		Vec3 c = *(Vec3*)camPos;
+		Matrix w = Matrix::Translation(Vec3(c.x, pos.y, c.z)) * Matrix::scaling(scale);
 		s->updateConstantBuffers("VP", vp);
 		s->updateConstantBuffers("W", &w);
 		s->updateConstantBuffers("camPos", camPos);
@@ -687,5 +694,31 @@ public:
 		s->updateTexturePS(core, "waterNormal", meshStart[currentSky]);
 
 		plane.mesh.draw(core);
+	}
+};
+class Ground {
+public:
+	Plane plane;
+	std::vector<object> list;
+	void load(Core* core, Table& table) {
+		for (auto& v : table["Ground"]) {
+			list.push_back(std::get<object>(v));
+		}
+		plane.init(core);
+	}
+	void draw(Core* core, PSOManager& psos, Shaders* s, void* vp, Light* light, int level) {
+		for (auto& g : list) {
+			if (g.level != level) continue;
+			Matrix w = Matrix::Translation(g.pos) * Matrix::scaling(g.scale / 30.0f);
+			s->updateConstantBuffers("VP", vp);
+			s->updateConstantBuffers("W", &w);
+			s->updateConstantBuffers("lightDir", &light->lightDir);
+			s->updateConstantBuffers("lightColour", &light->lightColour);
+			s->updateConstantBuffers("plightPos", &light->plightPos);
+			s->updateConstantBuffers("plightCol", &light->plightCol);
+			s->apply(core);
+			psos.bind(core, "Ground");
+			plane.mesh.draw(core);
+		}
 	}
 };
