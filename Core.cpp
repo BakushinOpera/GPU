@@ -535,7 +535,7 @@ void PSOManager::createSkyboxPSO(Core* core, std::string name, ID3DBlob* vs, ID3
 	// responsible for configuring the rasterizer
 	D3D12_RASTERIZER_DESC rasterDesc = {};
 	rasterDesc.FillMode = D3D12_FILL_MODE_SOLID;
-	rasterDesc.CullMode = D3D12_CULL_MODE_NONE;
+	rasterDesc.CullMode = D3D12_CULL_MODE_NONE; // the camera is inside the cube
 	rasterDesc.FrontCounterClockwise = FALSE;
 	rasterDesc.DepthBias = D3D12_DEFAULT_DEPTH_BIAS;
 	rasterDesc.DepthBiasClamp = D3D12_DEFAULT_DEPTH_BIAS_CLAMP;
@@ -550,7 +550,7 @@ void PSOManager::createSkyboxPSO(Core* core, std::string name, ID3DBlob* vs, ID3
 	// responsible for configuring the depth buffer
 	D3D12_DEPTH_STENCIL_DESC depthStencilDesc = {};
 	depthStencilDesc.DepthEnable = TRUE;
-	depthStencilDesc.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+	depthStencilDesc.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO; //sky shouldn't cover anything
 	depthStencilDesc.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
 	depthStencilDesc.StencilEnable = FALSE;
 	desc.DepthStencilState = depthStencilDesc;

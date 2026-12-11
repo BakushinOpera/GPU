@@ -396,7 +396,7 @@ public:
 };
 int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nCmdShow) {
 	Window win;
-	win.create(1024, 768, "Window", 0, 0);
+	win.create(1024, 768, "One Day We Will Fall Into the Sky", 0, 0);
 
 	Core core;
 	core.init(win.hwnd, win.width, win.height);
@@ -584,17 +584,17 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 			
 		debugDraw.draw(&core, psos, &sDebug, &vp);
 
+		// draw water
+		if(water.level == models.currentLevel)
+			water.draw(&core, psos, &sWater, &vp, &time, &cam.pos, currentSky);
+		ground.draw(&core, psos, &sGround, &vp, &light, models.currentLevel);
+		
 		// draw skybox
 		Matrix sv = cam.View;
 		sv[3] = sv[7] = sv[11] = 0.0f; // remove translation
 		sv = p.mul(sv);
 		sky.draw(&core, psos, &sSky, &sv, currentSky);
 
-		// draw water
-		if(water.level == models.currentLevel)
-			water.draw(&core, psos, &sWater, &vp, &time, &cam.pos, currentSky);
-		ground.draw(&core, psos, &sGround, &vp, &light, models.currentLevel);
-		
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
 		//debug 

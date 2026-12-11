@@ -29,15 +29,15 @@ struct Light {
 	Vec4 plightPos[4], plightCol[4];
 	Light() :lightDir(Vec3(1, 2, 0.5)), lightColour(Vec3(0.6, 0.6, 0.6)) {
 		lightDir = lightDir.normalize();
-		plightPos[0] = Vec4{ 0,2,0,0 };
-		plightPos[1] = Vec4{ 10,2,0,0 };
-		plightPos[2] = Vec4{ 20,2,0,0 };
-		plightPos[3] = Vec4{ 30,2,0,0 };
+		plightPos[0] = Vec4{ 0,4,4,0 };
+		plightPos[1] = Vec4{ 0,4,21,0 };
+		plightPos[2] = Vec4{ 15,4,37,0 };
+		plightPos[3] = Vec4{ 30,4,23,0 };
 
 		plightCol[0] = Vec4{ 20,20,20,0 };
-		plightCol[1] = Vec4{ 0,0,0,0 };
-		plightCol[2] = Vec4{ 0,0,0,0 };
-		plightCol[3] = Vec4{ 0,0,0,0 };
+		plightCol[1] = Vec4{ 4,30,10,0 };
+		plightCol[2] = Vec4{ 20,4,30,0 };
+		plightCol[3] = Vec4{ 3,10,30,0 };
 	}
 };
 
