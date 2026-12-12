@@ -85,6 +85,8 @@ spawn 0 2 300
 # type, path,				 position, scale
 water Resources/water_n.jpg  1 0 1	    10
 ground 0 0.02 300 1
+# type, name, position, collision, effect(action+parameter)
+trigger tri03 0 0 300   1 2 1    dialogue=04
 # invisible obstacles, xyz, whl
 wall				1 0 300         1 4 3
 wall			   -1 0 300         1 4 3

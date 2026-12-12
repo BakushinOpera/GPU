@@ -1,0 +1,45 @@
+% $ biblatex auxiliary file $
+% $ biblatex bbl format version 3.3 $
+% Do not modify the above lines!
+%
+% This is an auxiliary file used by the 'biblatex' package.
+% This file may safely be deleted. It will be recreated as
+% required.
+%
+\begingroup
+\makeatletter
+\@ifundefined{ver@biblatex.sty}
+  {\@latex@error
+     {Missing 'biblatex' package}
+     {The bibliography requires the 'biblatex' package.}
+      \aftergroup\endinput}
+  {}
+\endgroup
+
+\datalist[entry]{nyt/global//global/global/global}
+  \entry{castaño2010}{misc}{}{}
+    \name{author}{1}{}{%
+      {{hash=CI}{%
+         family={Castaño},
+         familyi={C\bibinitperiod},
+         given={Ignacio},
+         giveni={I\bibinitperiod},
+      }}%
+    }
+    \strng{namehash}{CI1}
+    \strng{fullhash}{CI1}
+    \field{labelnamesource}{author}
+    \field{labeltitlesource}{title}
+    \field{labelyear}{2010}
+    \field{labeldatesource}{}
+    \field{sortinit}{C}
+    \field{sortinithash}{C}
+    \field{title}{Computing Alpha Mipmaps – The Witness}
+    \verb{url}
+    \verb https://the-witness.net/news/2010/09/computing-alpha-mipmaps/
+    \endverb
+    \field{journaltitle}{The-witness.net}
+    \field{year}{2010}
+  \endentry
+\enddatalist
+\endinput

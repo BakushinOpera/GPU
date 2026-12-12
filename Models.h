@@ -198,7 +198,6 @@ public:
 
 					auto& g = gemanimation.animations[i].frames[n].rotations[index];
 					Quaternion q(g.q[3], g.q[0], g.q[1], g.q[2]); // (w, x, y, z)
-					//memcpy(&q, &gemanimation.animations[i].frames[n].rotations[index], sizeof(Quaternion));
 					frame.rotations.push_back(q);
 
 					memcpy(&s, &gemanimation.animations[i].frames[n].scales[index], sizeof(Vec3));

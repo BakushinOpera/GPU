@@ -17,10 +17,10 @@ public:
 	std::map<std::string, int> textureBindPoints;
 
 	void init(Core* core, std::string vs, std::string ps) {
-		vertexShaderStr = Read(vs + ".txt");
+		vertexShaderStr = Read("Shaders/" + vs + ".txt");
 		VS_compiler();
 		reflect(core, vertexShader, vsConstantBuffers);
-		pixelShaderStr = Read(ps + ".txt");
+		pixelShaderStr = Read("Shaders/" + ps + ".txt");
 		PS_compiler();
 		reflect(core, pixelShader, psConstantBuffers);
 	}

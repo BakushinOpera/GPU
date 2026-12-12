@@ -1,0 +1,312 @@
+
+% Hi All!
+% This is the template latex file for the Games Engineering Reports
+
+
+%Don't touch these two lines
+\documentclass[10pt, a4paper, twocolumn]{article}
+
+\usepackage{GamesEngineering}
+% Add Other packages here if required
+\usepackage{booktabs}
+\usepackage[hidelinks=true]{hyperref}
+\usepackage{amsmath}
+
+% Add a title and your name
+
+\title{Computer Graphics Report} % The article title
+
+\author{
+	\authorstyle{Lyuxuan Wang}
+    \newline
+	\authorstyle{u5778954}
+	\newline\newline
+	\institution{}
+	{ Word Count:  2368}
+}
+%Don't change it from here...
+
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\thispagestyle{firstpage}
+
+% ... to here.
+
+\lettrineabstract{A walking simulator game based on provided DX12 framework.}
+
+\section{Introduction}
+
+This project is a first-person walking simulator. The player follows an NPC through a bamboo forest at night and reaches the dreaming place at the end. The story is told through dialogue. The report focuses on the features built on the provided DX12 framework. Section 2 gives an overview of the pipeline, and Section 3 describes each technique with implementation, drawbacks, and possible improvements.
+
+\section{Pipeline Overview}
+\subsection{CPU Process}
+The first process is \texttt{beginFrame()} which waits for the fence of this back buffer, resets command list, and call resource barrier to switch back buffer from \texttt{PRESENT} to \texttt{RENDER\_TARGET}, clear colour and depth.
+
+Next it updates camera, collision, triggers, animation controller, and bones.
+Before each draw, it writes to constant buffer variable by names and call \texttt{apply()} to bind this slot and step forward to next slot. Bind specified PSO by names then draw.
+
+The last step is \texttt{finishFrame()} which call resource barrier back to \texttt{PRESENT}, submit command list to run, send signal to fence and \texttt{Present}.
+
+\subsection{Pipeline State Objects}
+\begin{table*}[h]
+	\centering
+	\small
+	\caption{Different PSOs}
+	\label{tab:psos}
+	\begin{tabular}{lcc}
+		\toprule
+		\textbf{PSO} & \textbf{Input layout} & \textbf{Depth} \\
+		\midrule
+		StaticModel / Debug		& each vertex + each instance & test + write \\
+		AnimatedModel			& each vertex + skeleton & test + write  \\
+		Water / Ground			& each vertex & test + write  \\
+		Skybox					& each vertex & LESS\_EQUAL, no write  \\
+		Text					 	& each vertex + each instance & None  \\
+		\bottomrule
+	\end{tabular}
+\end{table*}
+
+Note in Table \ref{tab:psos}, the fill mode of Debug PSO is \texttt{WIREFRAME}, and all PSOs disable back-face culling.
+
+\subsection{Shader reflection}
+The variable in constant buffer is read from shaders, and CPU writes by variable names. One drawback is if the variable names are not matched (one in shader, one in \texttt{updateConstantBuffers()}), this variable will be skipped silently. 
+
+For example, the water pixel shader wrote \texttt{cameraPos} while the in \texttt{draw()} it wrote \texttt{camPos}, so the water reflection did not change as the camera moved. Corrected the variable name fixed it.
+
+\subsection{Draw Order}
+\begin{figure}[h]
+	\includegraphics[width=\linewidth]{draw.png}
+	\caption{Per-frame draw order}
+	\label{fig:draw}
+\end{figure}
+
+In Figure \ref{fig:draw}, opaque objects are drawn first and write depth values. Skybox is drawn after opaque objects. Text is drawn Last and no depth test.
+
+
+\section{Method}
+\subsection{Data Driven}
+The scene is described in a text file. Each line starts with a type keyword and is parsed into a table that maps each category to a list of objects. Optional tokens \texttt{key=value} represent extra data, such as an NPC's dialogue ID and positions of B\'ezier path control points.
+
+Meshes are cached by file path, so a mesh used many times is loaded and uploaded to the GPU once. All visible instances of the same mesh are collected each frame and drawn in one instanced draw call, so adding more copies in the scene file does not add draw calls.
+
+Objects listed after \texttt{level N} belong to \texttt{level N}. Draw, collision check and triggers only deal objects of the current level.
+
+\paragraph {Drawbacks}
+\begin{enumerate}
+\item The lighting data are hard-coded rather than read from the \texttt{scene.txt}.
+\item Since there are only two levels, all data are uploaded at start-up and keep occupying memory usage.
+\end{enumerate}
+
+\subsubsection {AABB collision}
+Collision box (Figure \ref{fig:bc}) can be calculated automatically by the model's vertices or by manually given data. Containers use automatic boxes, while bamboo use manual ones because their branches may extend far outward.
+Triggers are also AABB boxes but are single-use.
+
+\subsection{Alpha test}
+\paragraph{Theory}
+Alpha testing makes a binary decision for each pixel: it is either drawn or discarded. Drawn pixels write depth, so no sorting is needed. Alpha blending, in contrast, requires objects to be drawn from the farthest to the nearest. Semitransparent things therefore rely on the drawing order to ensure appropriate blending since they don't write depth. There is a large number of leaves and instancing is used in this project, so sorting them during one draw call seemed impractical. Alpha test is not only cheap but also avoids the ordering problem entirely. 
+
+Since this project is a walking simulation game, there is a very obvious aliasing problem in the image and it blinks as the camera moves. When sampling from a texture, a screen pixel covers many texels but only samples one point, so the result is effectively random (Figure \ref{fig:mmcompar}). Thus, mipmapping is necessary.
+
+\begin{figure}[h]
+	\includegraphics[width=\linewidth]{mipmap_compare.png}
+	\caption{Without (left) and with (right) mipmapping}
+	\label{fig:mmcompar}
+\end{figure}
+
+\paragraph{Implementation}
+A pixel is discarded if its alpha value is less than a threshold of 0.5 after sampling.
+
+\begin{lstlisting}[style=CPPStyle]
+	float4 colour = tex.Sample(samplerLinear, input.TexCoords);
+	if(colour.a < 0.5) discard;
+\end{lstlisting}
+
+To reduce aliasing, a mip chain is generated on the CPU when each texture is loaded. Each level of details is produced by averaging texels of the previous level, until the size reached 1x1. \texttt{GetCopyableFootprints} gives the offset and row pitch of every level and then these data are written to the upload buffer, and each level is copied to its own subresource with \texttt{CopyTextureRegion}. The SRV exposes all mip levels and the trilinear sampler selects and blends levels based on screen space size.
+
+\paragraph{Observation}
+At first, changing the threshold from 0.2 to 0.8 had no visible difference, but set it to 1.01 would remove all leaves. I found out that the bamboo leaf texture's alpha was binary (0 or 1). After mipmapping was added, still nothing changed, even when forcing a level with \texttt{tex.SampleLevel(samplerLinear, input.TexCoords, 10)}. This was because the models created their own SRVs with \texttt{MipLevels = 1}, so the shader could only see mip level 0. 
+
+After exposing all levels, lower mip levels contained intermediate alpha values that were produced by averaging, and the threshold influence became visible (Figure \ref{fig:threshold}). 
+
+\paragraph{Drawbacks}
+\begin{enumerate}
+\item Early-Z allows the GPU to perform the depth test before pixel shader runs, so that it can skip some covered pixels. However, with discard, GPU cannot write depth value before running pixel shader. So early-Z may be disabled and hidden pixels still run the full pixel shader.
+\item The threshold 0.5 is a trade-off. With higher value, the leaves become thinner and sparser, and with lower value, leaves appear wider. The edges of the leaves are hard and serrated (Figure \ref{fig:threshold}). 
+\item Mipmapping also brings a new problem. Alpha is averaged each level, and more pixels will be discarded while moving farther from the tree.
+\end{enumerate}
+
+\begin{figure}[h]
+	\includegraphics[width=\linewidth]{mipmap_threshold.png}
+	\caption{With different threshold: 0.2 (left), 0.5 (middle), 0.8 (right)}
+	\label{fig:threshold}
+\end{figure}
+
+\paragraph{Improvement}
+\begin{enumerate}
+\item Coverage-preserving mipmaps (\cite{castaño2010}) would keep distant foliage from thinning. For each mip level, a factor \texttt{K} is found by binary search to scale the alpha, so that the fraction of texels passing the threshold matches mip 0.
+\item Alpha-to-coverage could soften the hard, serrated edges, but it requires MSAA, which is currently not enabled.
+\end{enumerate}
+
+\subsection{Animation}
+\subsubsection{Skeleton animation}
+Each frame, the CPU interpolates between the positions and scales of the two nearest keyframes linearly, and rotations using quaternion slerp which keeps it valid and its speed constant. Each bone's global transform is its parent's global transform multiplied by its local transform. The final matrices are uploaded to the constant buffer as an array of 256 matrices.
+Each vertex is influenced by 4 bones. The vertex shader blends the four bone matrices by these weights and uses the result to transform the position, normal and tangent.
+\paragraph{Improvement}
+Linear blend skinning can cause artefacts like candy-wrapper in joints on twisting. A solution is Dual Quaternion Skinning.
+
+
+\subsubsection{Animation controller}
+It has 5 states (Idle, Turn, Talk, Move, Wait). After triggering the certain collision box, the NPC appears and stays Idle before player enters his range. Instead of having a single-use collision box in front of him, I used the range detection. When player enters the talk range, he turns towards player and starts his dialogue. After the dialogues, he moves along a predefined b\'ezier curve. If player's position is out of his stop range, he stops and turns towards player (Wait state). Only when player enters his resume range, he continues moving.
+
+There is a hysteresis between Move and Wait states. The stop range (9) is larger than the resume range (7). This gap prevents the NPC from switching states rapidly when the player stands near the boundary.
+
+In the Move state, NPC is given a designed routine to move. B\'ezier curve 
+(Figure \ref{fig:bc}) is used to make him move more smoothly. Increasing the curve parameter \texttt{u} by a fixed number would make the speed uneven. Thus the step is divided by the length of the curve tangent, so the NPC walks at an approximately constant speed.
+
+\begin{figure}[h]
+	\includegraphics[width=\linewidth]{bc.png}
+	\caption{Debug visualisation of collision box, the B\'ezier path and its control points.}
+	\label{fig:bc}
+\end{figure}
+
+In the Turn state, the target turning angle is calculated by \texttt{atan2}, and the angular offset is wrapped in [-$\pi$, $\pi$], ensuring he is always turning toward the shorter direction.
+
+\paragraph{Drawbacks}
+Because the model does not include a suitable talking animation, both Idle and Talk play the Idle clip, thus the visual difference is not obvious. No animation blending is done due to the time constraint but it would make state transitions smoother.
+
+\subsection{Instancing}
+\paragraph{Instancing}
+All copies of the same mesh are drawn with one \texttt{DrawIndexedInstanced} call. The scene has 59 bamboo instances, so this reduces 59 draw calls per submesh to one.
+
+The instance buffer lives in an upload heap and stays mapped. Two copies are kept and alternated by frame index, so the CPU never overwrites data the GPU may still be reading from the previous frame.
+
+\paragraph{Vertex animation}
+Vertex animation is done on bamboo only. 
+The equation is:
+\begin{equation}
+\Delta z = \sin(x_w + t)\cdot w \cdot \max(y_w, 0)
+\end{equation}
+$x_w$, $y_w$ are the world position of this vertex, $t$ is the elapsed time, $w$ is the wave of this instance read from the scene file. It is stored per instance because a constant buffer is uniform across the whole draw call.
+
+\paragraph{Drawbacks}
+\begin{enumerate}
+\item The static model capacity is capped because the instance buffer holds at most 64 instances, extra instances would not be drawn.
+\item No frustum culling. Every instance is drawn per frame, including unseen ones.
+\end{enumerate}
+
+\subsection{Skybox and Water}
+\subsubsection{Skybox}
+The skybox uses equirectangular pictures. The local position of cube vertices turns out to be the direction of this pixel after interpolation and normalization, which can be calculated to texel coordinates.
+
+\begin{equation}
+u = 0.5 + \frac{\operatorname{atan2}(d_z, d_x)}{2\pi}, \qquad
+v = 0.5 - \frac{\arcsin(d_y)}{\pi}
+\end{equation}
+
+Before updates in constant buffer, it sets the translation part to 0 in the view matrix in order to always take camera as the center.  
+
+\begin{lstlisting}[style=CPPStyle]
+Matrix sv = cam.View;
+sv[3] = sv[7] = sv[11] = 0.0f; // remove translation
+sv = p.mul(sv);
+sky.draw(&core, psos, &sSky, &sv, currentSky);
+\end{lstlisting}
+In vertex shader, \texttt{output.Pos.z  = output.Pos.w;} ensures the depth is always 1 so that it stays the farthest.
+
+Skybox is drawn after all opaque objects. The pixels covered by objects are therefore discarded in the depth test.
+
+\paragraph{Drawbacks}
+\begin{enumerate}
+\item The sky is static and not affected by lights.
+\item No parallax.
+\end{enumerate}
+
+\paragraph{Improvement}
+A cubemap (\texttt{TextureCube}) would distribute pixels more evenly and avoid the seam if using mipmapping.
+
+\subsubsection{Water}
+The reflection direction is obtained by reflecting the view direction about the surface normal, and is used to sample the sky.
+Fresnel describes how the reflection fraction of light changes as the viewing angle changes.
+
+Fresnel (Schlick's approximation):
+\begin{equation}
+F(\theta) = F_0 + (1 - F_0)(1 - \cos\theta)^5
+\end{equation}
+\begin{equation}
+F_0 = \left(\frac{n-1}{n+1}\right)^2 \approx 0.02 \;\; (n = 1.33)
+\end{equation}
+$\theta$ is the angle between sight and normal, $n$ is the refractive index of water. The larger $\theta$ is, the more mirror-like the surface becomes.
+
+It only reflected the sky. Reflecting scene objects would require re-rendering the whole scene or screen space reflection (SSR).
+
+The texture slots in the root signature form a contiguous descriptor table (t0-t7). To have t0 = normal map, t1 = current sky, each sky has a copy of the SRV of normal map before its own SRV. Switching sky just needed changing the start position of descriptor table.
+
+Ripples are produced by sampling one normal map twice, at different scales and scrolling in different directions, and adding the two normals. The geometry stays flat, since the plane has only 4 vertices. Real waves would need a subdivided grid and Gerstner waves.
+
+\subsection{Lighting}
+\paragraph{Theory}
+Directional and point lights are both used. The directional light is like a moonlight to the object, so for every pixel of every object, it simply calculates the dot product of given direction and world normal, then multiply the result by light colour. Point light requires every pixel to calculate the light direction and attenuation. In the constant buffer of the pixel shader, I put 4 point lights with different position and colours. Since the constant buffer is a ring buffer, each draw writes to a new slot, which may still hold values from an earlier draw, so every draw rewrites all the variables it uses. Each element of an array in an HLSL constant buffer is aligned to 16 bytes, so \texttt{float4} is used for point lights to match the CPU-side \texttt{Vec4}, allowing direct \texttt{memcpy}.
+
+The colour of models initially looked pale. That was because the textures were stored gamma-encoded (sRGB), but their SRVs used \texttt{UNORM}, no decoding happened on read. The RTV was \texttt{UNORM\_SRGB}, so the hardware encoded it again when writing to the back buffer. Changing the albedo SRV format to \texttt{UNORM\_SRGB} solved this bug, since it had the hardware decoded on read. Thus the lighting was computed in linear space and encoded only once on output.
+
+\paragraph{Implementation}
+Point light attenuation is $1/d^2$, with $d^2$ clamped to a small minimum to avoid division by near-zero values.
+
+\paragraph{Drawbacks}
+This is single pass forward rendering. The number of lights is fixed by the array size and every pixel calculates all lights, including distant ones and pixels later covered by other things.
+
+\paragraph{Improvement}
+\begin{enumerate}
+\item Forward+: split the screen into small grids, and each tile only evaluates the lights affecting it, while still supporting transparency and MSAA. 
+\item Adding an effective radius to point lights can reduce invalid calculation.
+\item Adding Blinn-Phong specular would make the normal map effect more visible.
+\end{enumerate}
+
+\subsubsection{Normal Mapping}
+Every pixel stores a normal in tangent space, and this normal is transformed by TBN matrix from tangent space to world space.
+
+Because models are only scaled uniformly, normals and tangents could be transformed directly by \texttt{(float3x3)W}. If non-uniform scaling is required, the inverse transpose of W would be needed.
+
+Since there is only Lambert and no specular effect implemented, the normal map effect may not be obvious (Figure \ref{fig:normalmapping}).
+
+\begin{figure}[h]
+	\includegraphics[width=\linewidth]{normal_mapping_compare.png}
+	\caption{Without (left) and with (right) normal mapping. Surface detail appears under lighting without adding geometry.}
+	\label{fig:normalmapping}
+\end{figure}
+
+
+\subsection{Font}
+Each instance uses screenRect + uvRect. All characters share one unit quad. screenRect determines where the character drawn and uvRect determines where it came from. A separate PSO is created which disables the depth test, and is drawn at the last, so it always appears on top.
+
+All characters are drawn in one draw call, using the same instancing mechanism as static models, up to 1024 characters per frame.
+\paragraph{Drawbacks and Improvement}
+\begin{enumerate}
+\item It only supports ASCII characters with constant width in the font image.
+\item Signed distance field (SDF) fonts store distances to the nearest edge rather than the colour in each texel, giving crisp, non-aliased edges at any scale.
+\end{enumerate}
+
+\section{Conclusion}
+
+The project implements a complete rendering pipeline for a small narrative game, including instanced and animated models, normal mapped lighting, a skybox with reflective water, and text rendering. 
+I learned that the CPU and GPU work in parallel. The ring-buffered constant buffers and double-buffered instance buffers exist at meantime so that the CPU never overwrites data the GPU is still reading.
+The most valuable next steps would be animation blending, frustum culling and specular lighting.
+
+\section{AI use}
+
+\begin{enumerate}
+\item Explaining maths part like the B\'ezier curve.
+\item Generating organized bamboo map in scene.txt
+\item Explaining of DX12 concepts.
+\end{enumerate}
+
+Link to GitHub repository:
+\url{https://github.com/BakushinOpera/GPU}
+% Don't touch this
+\printbibliography[title={References}]
+
+\end{document}

@@ -14,7 +14,7 @@ struct PS_INPUT{
 	float3 WorldPos: TEXCOORD;
 };
 
-static const float  tiling       = 0.15;                    // ripple density: bigger = smaller ripples
+static const float  tiling       = 0.15;                    // ripple density, bigger means smaller ripples
 static const float2 scrollA      = float2(0.03, 0.01);      // scroll speed/direction of layer A
 static const float2 scrollB      = float2(-0.02, 0.025);    // scroll speed/direction of layer B
 static const float  waveStrength = 0.4;                     // 0 = mirror-flat, 1 = full normal map

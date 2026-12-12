@@ -1,235 +1,115 @@
 #define _USE_MATH_DEFINES
 #include <windows.h>
-#include "Window.h"
-#include "Core.h"
 #include <time.h>
 #include <cmath>
-#include "Camera.h"
-#include "Shader.h"
 #include <fstream>
 #include <sstream>
 #include <string>
-#include "Debug.h"
 #include <algorithm>
+#include "Window.h"
+
+#include "PSOManager.h"
+#include "Camera.h"
+#include "Shader.h"
+#include "Debug.h"
 #include "Models.h"
+#include "Environment.h"
+#include "Text.h"
+
 
 struct PRIM_VERTEX {
 	Vec3 position;
 	Colour colour;
 };
 
-class ScreenSpaceTriangle {
-public:
-	PRIM_VERTEX vertices[3];
-	ID3D12Resource* vertexBuffer;
-	D3D12_VERTEX_BUFFER_VIEW vbView;
-	// define layout
-	D3D12_INPUT_ELEMENT_DESC inputLayout[2];
-	D3D12_INPUT_LAYOUT_DESC inputLayoutDesc;
-
-	void init(Core* core, void* vertices, int vertexSizeInBytes, int numVertices) {
-		//specify vertex buffer will be in GPU memory heap
-		D3D12_HEAP_PROPERTIES heapprops = {};
-		heapprops.Type = D3D12_HEAP_TYPE_DEFAULT;
-		heapprops.CreationNodeMask = 1;
-		heapprops.VisibleNodeMask = 1;
-		D3D12_RESOURCE_DESC vbDesc = {};
-
-		// create vertex buffer on heap
-		vbDesc.Width = numVertices * vertexSizeInBytes;
-		vbDesc.Height = 1;
-		vbDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-		vbDesc.DepthOrArraySize = 1;
-		vbDesc.MipLevels = 1;
-		vbDesc.SampleDesc.Count = 1;
-		vbDesc.SampleDesc.Quality = 0;
-		vbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-		// allocate memory
-		core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &vbDesc,
-			D3D12_RESOURCE_STATE_COMMON, NULL, IID_PPV_ARGS(&vertexBuffer));
-		// copy vertices
-		core->uploadResource(vertexBuffer, vertices, numVertices * vertexSizeInBytes,
-			D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-		// fill in view
-		vbView.BufferLocation = vertexBuffer->GetGPUVirtualAddress();
-		vbView.StrideInBytes = vertexSizeInBytes; //sizeof(PRIM_VERTEX)
-		vbView.SizeInBytes = numVertices * vertexSizeInBytes; // total size of the buffer
-	}
-	void init(Core* core) {
-		vertices[0].position = Vec3(0, 1.0f, 0);
-		vertices[0].colour = Colour(0.0f, 1.0f, 0.0f, 1.0f);
-		vertices[1].position = Vec3(-1.0f, -1.0f, 0);
-		vertices[1].colour = Colour(1.0f, 0.0f, 0.0f, 1.0f);
-		vertices[2].position = Vec3(1.0f, -1.0f, 0);
-		vertices[2].colour = Colour(0.0f, 0.0f, 1.0f, 1.0f);
-		init(core, &vertices[0], sizeof(PRIM_VERTEX), 3);
-		// fill in layout (has to match PRIM_VERTEX order)
-		inputLayout[0] = { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
-			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
-		inputLayout[1] = { "COLOUR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
-			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
-		inputLayoutDesc.NumElements = 2;
-		inputLayoutDesc.pInputElementDescs = inputLayout;
-	}
-	void draw(Core* core) {
-		// specify type of geometry
-		core->getCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-		// where the geometry is (the view)
-		core->getCommandList()->IASetVertexBuffers(0, 1, &vbView);
-		// issue command to draw
-		core->getCommandList()->DrawInstanced(3, 1, 0, 0);
-	}
-};
-class ScreenPrimitiveToDraw {
-public:
-	ScreenSpaceTriangle prim;
-	Shaders* shaders;
-	std::string name;
-
-	void init(Core* core, PSOManager& psos, Shaders* shader, std::string _name) {
-		shaders = shader;
-		name = _name;
-		prim.init(core);
-		psos.createPSO(core, name, shaders->vertexShader, shaders->pixelShader, prim.inputLayoutDesc);
-	}
-
-	// every draw must update all its variable before apply
-	void draw(Core* core, PSOManager& psos, void* data, void* time) {
-		core->beginRenderPass();
-		// update() writes a variable into the current slot
-		shaders->updateConstantBuffers("lights", data);
-		shaders->updateConstantBuffers("time", time);
-		// binds the current slot's GPU address, then next() advances to a fresh slot
-		shaders->apply(core);
-		psos.bind(core, name);
-		prim.draw(core);
-	}
-};
-
-// convert scene.txt file to a table that every data in propriate format
-Table read(std::string filename) {
-	Table table;
-	std::ifstream file(filename);
-	std::string line;
-	int level = 1;
-	while (std::getline(file, line)) {
-		if (line.empty() || line[0] == '#')continue;
-		std::istringstream ss(line);
-		std::string type;
-		ss >> type;
-		if (type == "model") {
-			object ob;
-			ob.level = level;
-			std::string type2, collide;
-			bool hidden = 0;
-			ss >>type2 >> ob.name >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale >> ob.wave >> hidden >> collide;
-			if (ss.fail()) continue;
-			
-			std::string token;
-			while (ss >> token) {
-				size_t eq = token.find('=');
-				if (eq == std::string::npos) continue;
-				std::string key = token.substr(0, eq);
-				std::string val = token.substr(eq + 1);
-				if (key == "ctrl") ob.ctrl = val;
-				else if (key == "dia") ob.diaID = val;
-				else if (key == "path") {
-					// bezier curve 4 points
-					// the first point is position
-					ob.path.push_back(ob.pos);
-					std::replace(val.begin(), val.end(), ',', ' ');
-					std::istringstream ps(val);
-					// the remaining 3 points
-					Vec3 p;
-					p.y = 0;
-					while (ps >> p.x >> p.z) ob.path.push_back(p+ob.pos);
-				}
-				else if (key == "next") {
-					ob.nextLv = std::stoi(val);
-				}
-			}
-
-			if (hidden) ob.visible = false;
-
-			std::string value = collide.substr(collide.find('=')+1);
-			// if the collision box is automatically calculated or given of this model
-			if (value == "auto") {
-				ob.autoCollide = true;
-			}
-			else {
-				ob.autoCollide = false;
-				std::replace(value.begin(), value.end(), ',', ' ');
-				std::istringstream ss(value);
-				ss >> ob.sizeWHL.x >> ob.sizeWHL.y >> ob.sizeWHL.z;
-			}
-			if (type2 == "static") {
-				table["StaticModels"].push_back(ob);
-			}
-			else if (type2 == "animated") {
-				table["AnimatedModels"].push_back(ob);
-			}
-			else continue;
-		}
-		else if (type == "skybox") {
-			std::string path;
-			ss >> path;
-			table["Skybox"].push_back(path);
-		}
-		else if (type == "water") {
-			object ob;
-			ob.level = level;
-			ss >> ob.meshPath >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale;
-			table["Water"].push_back(ob);
-		}
-		else if (type == "font") {
-			std::string path;
-			ss >> path;
-			table["Font"].push_back(path);
-		}
-		else if (type == "trigger") {
-			trigger t;
-			t.level = level;
-			Vec3 pos, sizeWHL;
-			ss >> t.name >> pos.x >> pos.y >> pos.z >> sizeWHL.x >> sizeWHL.y >> sizeWHL.z;
-
-			t.worldBox = Box::buildWorldBox(pos, sizeWHL);
-
-			std::string value;
-			while (ss >> value) {
-				size_t eqPos = value.find('=');
-				if (eqPos != std::string::npos) {
-					std::string action = value.substr(0, eqPos);
-					std::string param = value.substr(eqPos + 1);
-					t.actions.push_back({ action, param });
-				}
-			}
-			table["Trigger"].push_back(t);
-		}
-		else if (type == "level"){
-			ss >> level;
-		}
-		else if (type == "spawn") {
-			object ob;
-			ob.level = level;
-			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z;
-			table["Spawn"].push_back(ob);
-		}
-		else if (type == "ground") {
-			object ob;
-			ob.level = level;
-			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.scale;
-			table["Ground"].push_back(ob);
-		}
-		else if (type == "wall") {
-			object ob;
-			ob.level = level;
-			ss >> ob.pos.x >> ob.pos.y >> ob.pos.z >> ob.sizeWHL.x >> ob.sizeWHL.y >> ob.sizeWHL.z;
-			ob.worldBox = Box::buildWorldBox(ob.pos, ob.sizeWHL);
-			table["Wall"].push_back(ob);
-		}
-	}
-	return table;
-}
+// not used for this project
+//class ScreenSpaceTriangle {
+//public:
+//	PRIM_VERTEX vertices[3];
+//	ID3D12Resource* vertexBuffer;
+//	D3D12_VERTEX_BUFFER_VIEW vbView;
+//	// define layout
+//	D3D12_INPUT_ELEMENT_DESC inputLayout[2];
+//	D3D12_INPUT_LAYOUT_DESC inputLayoutDesc;
+//
+//	void init(Core* core, void* vertices, int vertexSizeInBytes, int numVertices) {
+//		//specify vertex buffer will be in GPU memory heap
+//		D3D12_HEAP_PROPERTIES heapprops = {};
+//		heapprops.Type = D3D12_HEAP_TYPE_DEFAULT;
+//		heapprops.CreationNodeMask = 1;
+//		heapprops.VisibleNodeMask = 1;
+//		D3D12_RESOURCE_DESC vbDesc = {};
+//
+//		// create vertex buffer on heap
+//		vbDesc.Width = numVertices * vertexSizeInBytes;
+//		vbDesc.Height = 1;
+//		vbDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+//		vbDesc.DepthOrArraySize = 1;
+//		vbDesc.MipLevels = 1;
+//		vbDesc.SampleDesc.Count = 1;
+//		vbDesc.SampleDesc.Quality = 0;
+//		vbDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+//		// allocate memory
+//		core->device->CreateCommittedResource(&heapprops, D3D12_HEAP_FLAG_NONE, &vbDesc,
+//			D3D12_RESOURCE_STATE_COMMON, NULL, IID_PPV_ARGS(&vertexBuffer));
+//		// copy vertices
+//		core->uploadResource(vertexBuffer, vertices, numVertices * vertexSizeInBytes,
+//			D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
+//		// fill in view
+//		vbView.BufferLocation = vertexBuffer->GetGPUVirtualAddress();
+//		vbView.StrideInBytes = vertexSizeInBytes; //sizeof(PRIM_VERTEX)
+//		vbView.SizeInBytes = numVertices * vertexSizeInBytes; // total size of the buffer
+//	}
+//	void init(Core* core) {
+//		vertices[0].position = Vec3(0, 1.0f, 0);
+//		vertices[0].colour = Colour(0.0f, 1.0f, 0.0f, 1.0f);
+//		vertices[1].position = Vec3(-1.0f, -1.0f, 0);
+//		vertices[1].colour = Colour(1.0f, 0.0f, 0.0f, 1.0f);
+//		vertices[2].position = Vec3(1.0f, -1.0f, 0);
+//		vertices[2].colour = Colour(0.0f, 0.0f, 1.0f, 1.0f);
+//		init(core, &vertices[0], sizeof(PRIM_VERTEX), 3);
+//		// fill in layout (has to match PRIM_VERTEX order)
+//		inputLayout[0] = { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+//			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
+//		inputLayout[1] = { "COLOUR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT,
+//			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
+//		inputLayoutDesc.NumElements = 2;
+//		inputLayoutDesc.pInputElementDescs = inputLayout;
+//	}
+//	void draw(Core* core) {
+//		// specify type of geometry
+//		core->getCommandList()->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+//		// where the geometry is (the view)
+//		core->getCommandList()->IASetVertexBuffers(0, 1, &vbView);
+//		// issue command to draw
+//		core->getCommandList()->DrawInstanced(3, 1, 0, 0);
+//	}
+//};
+//class ScreenPrimitiveToDraw {
+//public:
+//	ScreenSpaceTriangle prim;
+//	Shaders* shaders;
+//	std::string name;
+//
+//	void init(Core* core, PSOManager& psos, Shaders* shader, std::string _name) {
+//		shaders = shader;
+//		name = _name;
+//		prim.init(core);
+//		psos.createPSO(core, name, shaders->vertexShader, shaders->pixelShader, prim.inputLayoutDesc);
+//	}
+//
+//	// every draw must update all its variable before apply
+//	void draw(Core* core, PSOManager& psos, void* data, void* time) {
+//		core->beginRenderPass();
+//		// update() writes a variable into the current slot
+//		shaders->updateConstantBuffers("lights", data);
+//		shaders->updateConstantBuffers("time", time);
+//		// binds the current slot's GPU address, then next() advances to a fresh slot
+//		shaders->apply(core);
+//		psos.bind(core, name);
+//		prim.draw(core);
+//	}
+//};
 
 class AnimationController {
 public:
@@ -330,9 +210,7 @@ public:
 		return std::string(names[currentState]) + " u=" + std::to_string(curve_u) + " dist=" + std::to_string(dist);
 	}
 };
-std::string debugText(Vec3 camPos) {
-	return " X=" + std::to_string(camPos.x) + " Z=" + std::to_string(camPos.z);
-}
+
 class EventTrigger {
 public:
 	static void ExextueTrigger(trigger& t, Dialogue* dia, ModelManager* mm) {
@@ -363,6 +241,11 @@ void switchLevel(int lv, ModelManager& models, Camera& cam, int& currentSky, Tab
 		object& sp = std::get<object>(v);
 		if (sp.level == lv) cam.pos = sp.pos;
 	}
+}
+
+// helper function for debugging
+std::string debugText(Vec3 camPos) {
+	return " X=" + std::to_string(camPos.x) + " Z=" + std::to_string(camPos.z);
 }
 
 class Timer{
@@ -423,8 +306,8 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 	psos.createTextPSO(&core, "Text", sText.vertexShader, sText.pixelShader, VertexLayoutCache::getTextLayout());
 	psos.createDebugBox(&core, "Debug", sDebug.vertexShader, sDebug.pixelShader, VertexLayoutCache::getStaticLayout());
 	psos.createSkyboxPSO(&core, "Skybox", sSky.vertexShader, sSky.pixelShader, VertexLayoutCache::getLayout());
-	psos.createWaterPSO(&core, "Water", sWater.vertexShader, sWater.pixelShader, VertexLayoutCache::getLayout());
-	psos.createWaterPSO(&core, "Ground", sGround.vertexShader, sGround.pixelShader, VertexLayoutCache::getLayout());
+	psos.createPSO(&core, "Water", sWater.vertexShader, sWater.pixelShader, VertexLayoutCache::getLayout());
+	psos.createPSO(&core, "Ground", sGround.vertexShader, sGround.pixelShader, VertexLayoutCache::getLayout());
 
 	// parse scene details to a custom table
 	Table table = read("scene.txt");
@@ -529,7 +412,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		}
 
 		// debug show coordinates
-		text.add(win, debugText(cam.pos), 0, 50);
+		//text.add(win, debugText(cam.pos), 0, 50);
 
 		for (auto& it : table["Trigger"]) {
 			trigger& tri= std::get<trigger>(it);
@@ -581,8 +464,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 		for (auto& w : models.walls) {
 			if (w.level == models.currentLevel) debugDraw.add(w.worldBox);
 		}
-			
-		debugDraw.draw(&core, psos, &sDebug, &vp);
+		//debugDraw.draw(&core, psos, &sDebug, &vp);
 
 		// draw water
 		if(water.level == models.currentLevel)
@@ -597,8 +479,11 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR lpCmdline, int nC
 
 		// draw dialogues
 		dia.drawCurrentLine(win, &text);
-		//debug 
-		for (auto& c : acontroller) text.add(win, c.debugText(cam.pos), 0, 20);
+
+		// add debug text
+		//for (auto& c : acontroller) text.add(win, c.debugText(cam.pos), 0, 20);
+		
+		// draw text
 		text.draw(&core, psos, &sText);
 		
 		if (win.keys[VK_ESCAPE] == 1) break;
