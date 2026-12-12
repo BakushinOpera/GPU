@@ -2,6 +2,7 @@
 #include "Mesh.h"
 #include "Shader.h"
 #include "Core.h"
+#include "PSOManager.h"
 
 class DebugDraw {
 public:
@@ -31,5 +32,6 @@ public:
 		unsigned int count = (unsigned int)std::min<size_t>(pending.size(), instances.maxInstances);
 		D3D12_VERTEX_BUFFER_VIEW view = instances.update(core, pending.data(), count);
 		cube.mesh.drawInstanced(core, view, count);
+		pending.clear();
 	}
 };

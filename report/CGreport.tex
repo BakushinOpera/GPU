@@ -22,7 +22,7 @@
 	\authorstyle{u5778954}
 	\newline\newline
 	\institution{}
-	{ Word Count:  2368}
+	{ Word Count:  2431}
 }
 %Don't change it from here...
 
@@ -44,10 +44,12 @@ This project is a first-person walking simulator. The player follows an NPC thro
 
 \section{Pipeline Overview}
 \subsection{CPU Process}
-The first process is \texttt{beginFrame()} which waits for the fence of this back buffer, resets command list, and call resource barrier to switch back buffer from \texttt{PRESENT} to \texttt{RENDER\_TARGET}, clear colour and depth.
+The first process is \texttt{beginFrame()} which waits for the fence of this back buffer, resets command list, and calls resource barrier to switch back buffer from \texttt{PRESENT} to \texttt{RENDER\_TARGET}, clear colour and depth.
 
-Next it updates camera, collision, triggers, animation controller, and bones.
-Before each draw, it writes to constant buffer variable by names and call \texttt{apply()} to bind this slot and step forward to next slot. Bind specified PSO by names then draw.
+Next it draw static models and updates camera, collision, triggers, animation controller, and bones.
+Before each draw, it writes to constant buffer variable by names and calls \texttt{apply()} to bind this slot and step forward to next slot. Bind specified PSO by names then draw.
+
+Note the debug draw is commented out by default.
 
 The last step is \texttt{finishFrame()} which call resource barrier back to \texttt{PRESENT}, submit command list to run, send signal to fence and \texttt{Present}.
 
@@ -62,7 +64,7 @@ The last step is \texttt{finishFrame()} which call resource barrier back to \tex
 		\textbf{PSO} & \textbf{Input layout} & \textbf{Depth} \\
 		\midrule
 		StaticModel / Debug		& each vertex + each instance & test + write \\
-		AnimatedModel			& each vertex + skeleton & test + write  \\
+		AnimatedModel			& each vertex (with bone IDs/weights) & test + write  \\
 		Water / Ground			& each vertex & test + write  \\
 		Skybox					& each vertex & LESS\_EQUAL, no write  \\
 		Text					 	& each vertex + each instance & None  \\
@@ -75,7 +77,7 @@ Note in Table \ref{tab:psos}, the fill mode of Debug PSO is \texttt{WIREFRAME}, 
 \subsection{Shader reflection}
 The variable in constant buffer is read from shaders, and CPU writes by variable names. One drawback is if the variable names are not matched (one in shader, one in \texttt{updateConstantBuffers()}), this variable will be skipped silently. 
 
-For example, the water pixel shader wrote \texttt{cameraPos} while the in \texttt{draw()} it wrote \texttt{camPos}, so the water reflection did not change as the camera moved. Corrected the variable name fixed it.
+For example, the water pixel shader wrote \texttt{cameraPos} while in \texttt{draw()} it wrote \texttt{camPos}, so the water reflection did not change as the camera moved. Correcting the variable name fixed it.
 
 \subsection{Draw Order}
 \begin{figure}[h]
@@ -84,7 +86,7 @@ For example, the water pixel shader wrote \texttt{cameraPos} while the in \textt
 	\label{fig:draw}
 \end{figure}
 
-In Figure \ref{fig:draw}, opaque objects are drawn first and write depth values. Skybox is drawn after opaque objects. Text is drawn Last and no depth test.
+In Figure \ref{fig:draw}, opaque objects are drawn first and write depth values. Skybox is drawn after opaque objects. Text is drawn last and no depth test.
 
 
 \section{Method}
@@ -93,7 +95,7 @@ The scene is described in a text file. Each line starts with a type keyword and 
 
 Meshes are cached by file path, so a mesh used many times is loaded and uploaded to the GPU once. All visible instances of the same mesh are collected each frame and drawn in one instanced draw call, so adding more copies in the scene file does not add draw calls.
 
-Objects listed after \texttt{level N} belong to \texttt{level N}. Draw, collision check and triggers only deal objects of the current level.
+Objects listed after \texttt{level N} belong to \texttt{level N}. Draw, collision check and triggers only deal with objects of the current level.
 
 \paragraph {Drawbacks}
 \begin{enumerate}
@@ -125,7 +127,7 @@ A pixel is discarded if its alpha value is less than a threshold of 0.5 after sa
 	if(colour.a < 0.5) discard;
 \end{lstlisting}
 
-To reduce aliasing, a mip chain is generated on the CPU when each texture is loaded. Each level of details is produced by averaging texels of the previous level, until the size reached 1x1. \texttt{GetCopyableFootprints} gives the offset and row pitch of every level and then these data are written to the upload buffer, and each level is copied to its own subresource with \texttt{CopyTextureRegion}. The SRV exposes all mip levels and the trilinear sampler selects and blends levels based on screen space size.
+To reduce aliasing, a mip chain is generated on the CPU when each texture is loaded. Each level of detail is produced by averaging texels of the previous level, until the size reached 1x1. \texttt{GetCopyableFootprints} gives the offset and row pitch of every level and then these data are written to the upload buffer, and each level is copied to its own subresource with \texttt{CopyTextureRegion}. The SRV exposes all mip levels and the trilinear sampler selects and blends levels based on screen space size.
 
 \paragraph{Observation}
 At first, changing the threshold from 0.2 to 0.8 had no visible difference, but set it to 1.01 would remove all leaves. I found out that the bamboo leaf texture's alpha was binary (0 or 1). After mipmapping was added, still nothing changed, even when forcing a level with \texttt{tex.SampleLevel(samplerLinear, input.TexCoords, 10)}. This was because the models created their own SRVs with \texttt{MipLevels = 1}, so the shader could only see mip level 0. 
@@ -160,7 +162,7 @@ Linear blend skinning can cause artefacts like candy-wrapper in joints on twisti
 
 
 \subsubsection{Animation controller}
-It has 5 states (Idle, Turn, Talk, Move, Wait). After triggering the certain collision box, the NPC appears and stays Idle before player enters his range. Instead of having a single-use collision box in front of him, I used the range detection. When player enters the talk range, he turns towards player and starts his dialogue. After the dialogues, he moves along a predefined b\'ezier curve. If player's position is out of his stop range, he stops and turns towards player (Wait state). Only when player enters his resume range, he continues moving.
+It has 5 states (Idle, Turn, Talk, Move, Wait). After triggering the certain collision box, the NPC appears and stays Idle before player enters his range. Instead of having a single-use collision box in front of him, I used the range detection. When player enters the talk range, he turns towards player and starts his dialogue. After the dialogues, he moves along a predefined B\'ezier curve. If player's position is out of his stop range, he stops and turns towards player (Wait state). Only when player enters his resume range, he continues moving.
 
 There is a hysteresis between Move and Wait states. The stop range (9) is larger than the resume range (7). This gap prevents the NPC from switching states rapidly when the player stands near the boundary.
 
@@ -267,21 +269,21 @@ This is single pass forward rendering. The number of lights is fixed by the arra
 \end{enumerate}
 
 \subsubsection{Normal Mapping}
-Every pixel stores a normal in tangent space, and this normal is transformed by TBN matrix from tangent space to world space.
+Without a normal map, the normal used for lighting is interpolated from the vertex normals. The normal map stores a normal in tangent space per texel, and this normal is transformed by the TBN matrix from tangent space to world space.
 
-Because models are only scaled uniformly, normals and tangents could be transformed directly by \texttt{(float3x3)W}. If non-uniform scaling is required, the inverse transpose of W would be needed.
+Because models are only scaled uniformly, normals and tangents are transformed directly by \texttt{(float3x3)W}. If non-uniform scaling is required, the inverse transpose of W would be needed.
 
-Since there is only Lambert and no specular effect implemented, the normal map effect may not be obvious (Figure \ref{fig:normalmapping}).
+Normal mapping only changes the normal used in lighting, so it only changes how bright each pixel is. In Figure \ref{fig:NMcompare} (right), the normal map adds details on the bamboos and the NPC. Since there is only Lambert and no specular, these details are weak in the final image.
 
 \begin{figure}[h]
-	\includegraphics[width=\linewidth]{normal_mapping_compare.png}
-	\caption{Without (left) and with (right) normal mapping. Surface detail appears under lighting without adding geometry.}
-	\label{fig:normalmapping}
+	\includegraphics[width=\linewidth]{NM_compare.png}
+	\caption{Without (left) and with (right) normal mapping.}
+	\label{fig:NMcompare}
 \end{figure}
 
 
 \subsection{Font}
-Each instance uses screenRect + uvRect. All characters share one unit quad. screenRect determines where the character drawn and uvRect determines where it came from. A separate PSO is created which disables the depth test, and is drawn at the last, so it always appears on top.
+Each instance uses screenRect and uvRect. All characters share one unit quad. screenRect determines where the character drawn and uvRect determines where it came from. A separate PSO is created which disables the depth test, and is drawn at the last, so it always appears on top.
 
 All characters are drawn in one draw call, using the same instancing mechanism as static models, up to 1024 characters per frame.
 \paragraph{Drawbacks and Improvement}
@@ -293,7 +295,7 @@ All characters are drawn in one draw call, using the same instancing mechanism a
 \section{Conclusion}
 
 The project implements a complete rendering pipeline for a small narrative game, including instanced and animated models, normal mapped lighting, a skybox with reflective water, and text rendering. 
-I learned that the CPU and GPU work in parallel. The ring-buffered constant buffers and double-buffered instance buffers exist at meantime so that the CPU never overwrites data the GPU is still reading.
+I learned that the CPU and GPU work in parallel. The ring-buffered constant buffers and double-buffered instance buffers exist at the same time so that the CPU never overwrites data the GPU is still reading.
 The most valuable next steps would be animation blending, frustum culling and specular lighting.
 
 \section{AI use}

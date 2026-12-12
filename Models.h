@@ -1,5 +1,7 @@
 #pragma once
 #include "Mesh.h"
+#include "PSOManager.h"
+#include "SceneTypes.h"
 
 struct Bone {
 	std::string name;

@@ -164,19 +164,19 @@
     <ClInclude Include="Window.h" />
   </ItemGroup>
   <ItemGroup>
-    <Text Include="AnimatedVertexShader.txt" />
-    <Text Include="DebugPixelShader.txt" />
-    <Text Include="DialoguePixelShader.txt" />
     <Text Include="Dialogues.txt" />
-    <Text Include="DialogueVertexShader.txt" />
-    <Text Include="GroundPixelShader.txt" />
-    <Text Include="PixelShader.txt" />
     <Text Include="Scene.txt" />
-    <Text Include="SkyboxPixelShader.txt" />
-    <Text Include="SkyboxVertexShader.txt" />
-    <Text Include="VertexShader.txt" />
-    <Text Include="WaterPixelShader.txt" />
-    <Text Include="WaterVertexShader.txt" />
+    <Text Include="Shaders\AnimatedVertexShader.txt" />
+    <Text Include="Shaders\DebugPixelShader.txt" />
+    <Text Include="Shaders\DialoguePixelShader.txt" />
+    <Text Include="Shaders\DialogueVertexShader.txt" />
+    <Text Include="Shaders\GroundPixelShader.txt" />
+    <Text Include="Shaders\PixelShader.txt" />
+    <Text Include="Shaders\SkyboxPixelShader.txt" />
+    <Text Include="Shaders\SkyboxVertexShader.txt" />
+    <Text Include="Shaders\VertexShader.txt" />
+    <Text Include="Shaders\WaterPixelShader.txt" />
+    <Text Include="Shaders\WaterVertexShader.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

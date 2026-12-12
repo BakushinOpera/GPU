@@ -5,7 +5,7 @@
 #include "GEMLoader.h"
 #include "Shader.h"
 #include "Texture.h"
-#include "SceneTypes.h"
+#include "Math.h"
 
 struct STATIC_VERTEX {
 	Vec3 pos;
