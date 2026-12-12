@@ -96,4 +96,7 @@
     <Text Include="Shaders\WaterPixelShader.txt" />
     <Text Include="Shaders\WaterVertexShader.txt" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" />
+  </ItemGroup>
 </Project>
